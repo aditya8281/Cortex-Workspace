@@ -56,6 +56,7 @@ help:
 install:
 	uv sync
 	cd frontend && npm install
+	make hooks-install
 
 # ============================================================================
 # DEVELOPMENT
