@@ -46,7 +46,8 @@ help:
 	@echo "  make hooks-pre      Run pre-commit hooks (ui-review, code-quality)"
 	@echo "  make hooks-push     Run pre-push hooks (quality, architecture, contract, docs)"
 	@echo "  make hooks-merge    Run all hooks before merge"
-	@echo "  make hooks-onchange Run hooks on code change (quality, contract)"
+	@echo "  make hooks-onchange Run hooks on code change (quality, contract, docs)"
+	@echo "  make hooks-install  Install post-commit hook (docs consistency)"
 
 # ============================================================================
 # SETUP
@@ -282,6 +283,13 @@ hooks-merge:
 
 hooks-onchange:
 	python .claude/hooks/run_hooks.py --phase on-change
+
+hooks-install:
+	@echo "Installing git hooks..."
+	@ln -sf ../../.claude/hooks/claude-code-hooks/post-commit-docs-check.py .git/hooks/post-commit 2>/dev/null || \
+	 cp .claude/hooks/claude-code-hooks/post-commit-docs-check.py .git/hooks/post-commit
+	@chmod +x .git/hooks/post-commit
+	@echo "✓ Post-commit hook installed"
 
 # ============================================================================
 # DEFAULT
