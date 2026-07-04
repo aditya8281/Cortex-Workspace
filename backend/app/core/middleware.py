@@ -14,7 +14,7 @@ _CSP_DEV = (
     b"style-src 'self' 'unsafe-inline'; "
     b"img-src 'self' data: blob:; "
     b"font-src 'self' data:; "
-    b"connect-src 'self' http://localhost:* ws://localhost:*"
+    b"connect-src 'self' " + settings.CSP_DEV_CONNECT_SRC.encode()
 )
 _CSP_PROD = (
     b"default-src 'self'; "

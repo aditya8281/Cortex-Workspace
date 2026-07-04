@@ -1,4 +1,4 @@
-Last updated: 2026-06-30
+Last updated: 2026-07-04
 
 # CORTEX API Reference
 
@@ -235,6 +235,31 @@ All routes under `/api/v1/` (system router has no prefix).
 | `/api/v1/models/health` | GET | LLM provider health |
 | `/api/v1/models/metrics` | GET | LLM request/token metrics |
 
+## Execution Domain
+
+All routes under `/api/v1/execution/*` (prefixed in router).
+
+### Tools
+
+| Route | Method | Purpose |
+|-------|--------|---------|
+| `/api/v1/execution/execute` | POST | Execute a tool |
+| `/api/v1/execution/execute-with-retry` | POST | Execute tool with automatic retry |
+| `/api/v1/execution/list` | GET | List available tools |
+| `/api/v1/execution/stats` | GET | Execution statistics |
+| `/api/v1/execution/{execution_id}` | GET | Get execution details |
+
+### Workflows
+
+| Route | Method | Purpose |
+|-------|--------|---------|
+| `/api/v1/execution/workflows/create` | POST | Create a workflow |
+| `/api/v1/execution/workflows/list` | GET | List workflows |
+| `/api/v1/execution/workflows/{workflow_id}` | GET | Get workflow details |
+| `/api/v1/execution/workflows/{workflow_id}/run` | POST | Run a workflow |
+| `/api/v1/execution/workflows/{workflow_id}/cancel` | POST | Cancel a running workflow |
+| `/api/v1/execution/workflows/{workflow_id}/duplicate` | POST | Duplicate a workflow |
+
 ## Developer Domain
 
 All routes under `/api/v1/` (developer router has no prefix).
@@ -329,5 +354,19 @@ All routes under `/api/v1/` (integration router has no prefix).
 | `LLM_PROVIDER` | `auto` | LLM provider: `auto`, `llama.cpp`, `ollama`, `none` |
 | `LLM_MODEL_PATH` | — | Path to local GGUF model file |
 | `OLLAMA_BASE_URL` | `http://localhost:11434` | Ollama server URL |
-| `LLM_CONTEXT_SIZE` | `4096` | LLM context window size |
+| `LLM_CONTEXT_SIZE` | `8192` | LLM context window size |
 | `LLM_GPU_LAYERS` | `0` | GPU layers for llama.cpp |
+| `LLM_BATCH_SIZE` | `2048` | Prompt processing batch size |
+| `LLM_CONCURRENCY` | `4` | Max concurrent LLM requests |
+| `LLM_TIMEOUT` | `120.0` | LLM request timeout (seconds) |
+| `VRAM_CLEANUP` | `True` | Ollama stop after each response to free GPU |
+| `QDRANT_HOST` | `localhost` | Qdrant vector DB host |
+| `QDRANT_PORT` | `6333` | Qdrant vector DB port |
+| `DUCKDUCKGO_API_BASE_URL` | `https://api.duckduckgo.com` | Web search API base URL |
+| `DUCKDUCKGO_HTML_BASE_URL` | `https://html.duckduckgo.com/html` | Web search HTML fallback URL |
+| `CSP_DEV_CONNECT_SRC` | `http://localhost:* ws://localhost:*` | CSP connect-src for dev mode |
+| `OLLAMA_DEFAULT_URL` | `http://localhost:11434` | Default Ollama provider URL |
+| `LLAMACPP_DEFAULT_URL` | `http://localhost:1234` | Default llama.cpp provider URL |
+| `RATE_LIMIT_ENABLED` | `True` | Enable rate limiting |
+| `RATE_LIMIT_REQUESTS` | `100` | Max requests per window |
+| `RATE_LIMIT_WINDOW_SECONDS` | `60` | Rate limit window duration |

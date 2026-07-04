@@ -22,8 +22,9 @@ _THINK_TOGGLE_RE = re.compile(
 
 
 class OllamaProvider(LLMProvider):
-    def __init__(self, base_url: str = "http://localhost:11434"):
-        self._base_url = base_url.rstrip("/")
+    def __init__(self, base_url: str | None = None):
+        url = base_url or settings.OLLAMA_BASE_URL
+        self._base_url = url.rstrip("/")
         timeout = getattr(settings, "LLM_TIMEOUT", 120.0)
         self._client = httpx.AsyncClient(base_url=self._base_url, timeout=timeout)
 
@@ -36,7 +37,7 @@ class OllamaProvider(LLMProvider):
         """
         return _THINK_TOGGLE_RE.sub("", content).lstrip("\n")
 
-    async def chat(self, messages: list[dict], tools: list[dict], config: Any) -> tuple[str, list[dict] | None]:
+    async def chat(self, messages: list[dict], _tools: list[dict], config: Any) -> tuple[str, list[dict] | None]:
         model = await self._default_model()
         if isinstance(config, dict) and config.get("model"):
             model = config["model"]
@@ -195,7 +196,7 @@ class OllamaProvider(LLMProvider):
             "tokens_completion": ct,
         }
 
-    async def chat_stream(self, messages: list, tools: list, config: Any):
+    async def chat_stream(self, messages: list, _tools: list, config: Any):
         model = await self._default_model()
         if isinstance(config, dict) and config.get("model"):
             model = config["model"]

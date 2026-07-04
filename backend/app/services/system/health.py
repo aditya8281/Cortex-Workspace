@@ -74,7 +74,7 @@ class HealthService:
 
             from backend.app.core.config import settings
 
-            qdrant_url = getattr(settings, "QDRANT_URL", "http://localhost:6333")
+            qdrant_url = settings.QDRANT_URL
             resp = httpx.get(f"{qdrant_url}/collections", timeout=3.0)
             return resp.status_code == 200
         except Exception as e:

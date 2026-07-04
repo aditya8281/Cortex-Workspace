@@ -8,11 +8,11 @@
 
 | Dimension | Status |
 |-----------|--------|
-| Backend | 2002+ tests passing, 425 files, 46.7k LoC |
-| Frontend | 33 pages, 149 files, 17.3k LoC, Next.js 15 |
+| Backend | 2000+ tests passing, 425 files, 46.7k LoC |
+| Frontend | 28 pages (19 real + 9 Coming Soon), 84 components, 17.3k LoC, Next.js 15 |
 | Versions | v1.01–v1.07 complete, v1.08 (Planning) next |
-| Redesign | Neural Hub complete — 12 phases |
-| Last commit | `3b20430` — logging fix + frontend color consistency |
+| Redesign | Neural Hub complete — Hub, Dock, ModeShell, NeuralRibbon, GSAP animations |
+| Last commit | `91c47d8` — auto VRAM cleanup with `ollama stop` |
 
 ## Version Roadmap
 

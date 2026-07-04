@@ -1,4 +1,4 @@
-Last updated: 2026-06-30
+Last updated: 2026-07-04
 
 # CORTEX Database Reference
 
@@ -49,6 +49,16 @@ PostgreSQL 16 with SQLAlchemy 2.0 + Alembic migrations.
 | `working_memories` | `v10300000003` | Working memory (session_id, content, slot [active/buffer/archive], priority, expires_at) |
 | `memory_nodes` | `v10300000004` | Memory graph nodes (memory_type, memory_id, label, embedding_id) — polymorphic link |
 | `memory_edges` | `v10300000005` | Memory graph edges (source_id, target_id, edge_type, weight) — bidirectional |
+| `workflows` | `v10300000006` | Workflow definitions (name, description, steps JSON, status, user_id) |
+| `tool_executions` | `v10300000006` | Tool execution history (tool_name, input/output JSON, status, user_id) |
+| `agent_run_events` | `v10300000006` | Agent run event log (event_type, payload JSON, agent_run_id FK) |
+| `agent_run_tool_calls` | `v10300000006` | Agent run tool call log (tool_name, args, result, agent_run_id FK) |
+| `mcp_servers` | `v10300000006` | MCP server connections (name, url, api_key, config JSON, user_id) |
+| `mcp_server_tools` | `v10300000006` | Tools registered by MCP servers (server_id FK, name, description, schema JSON) |
+| `access_policies` | `v10300000006` | Per-user access control policies (target, action, effect, user_id) |
+| `token_usage` | `v10300000006` | LLM token usage tracking (model, tokens_prompt, tokens_completion, user_id) |
+| `tool_execution_metrics` | `v10300000006` | Tool execution metrics (tool_name, count, avg_duration, user_id) |
+| `performance_baselines` | `v10300000006` | Performance baseline snapshots (metric_name, value, unit, user_id) |
 
 ---
 

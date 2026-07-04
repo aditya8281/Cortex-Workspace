@@ -6,6 +6,7 @@ import structlog
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from backend.app.core.config import settings
 from backend.app.models.intelligence.model_catalog import Capability, Provider, Quantization
 
 logger = structlog.get_logger()
@@ -15,7 +16,7 @@ PROVIDERS: list[dict] = [
         "name": "ollama",
         "display_name": "Ollama",
         "provider_type": "local",
-        "base_url": "http://localhost:11434",
+        "base_url": settings.OLLAMA_DEFAULT_URL,
         "api_key_required": False,
         "capabilities": ["chat", "code", "vision", "embedding", "reasoning", "tool_use"],
     },
@@ -23,7 +24,7 @@ PROVIDERS: list[dict] = [
         "name": "huggingface",
         "display_name": "HuggingFace",
         "provider_type": "registry",
-        "base_url": "https://huggingface.co",
+        "base_url": settings.HUGGINGFACE_DEFAULT_URL,
         "api_key_required": True,
         "capabilities": ["chat", "code", "vision", "embedding", "reasoning", "tool_use"],
     },
@@ -31,7 +32,7 @@ PROVIDERS: list[dict] = [
         "name": "lmstudio",
         "display_name": "LM Studio",
         "provider_type": "local",
-        "base_url": "http://localhost:1234",
+        "base_url": settings.LLAMACPP_DEFAULT_URL,
         "api_key_required": False,
         "capabilities": ["chat", "code", "vision", "embedding", "reasoning"],
     },
@@ -39,7 +40,7 @@ PROVIDERS: list[dict] = [
         "name": "openrouter",
         "display_name": "OpenRouter",
         "provider_type": "api",
-        "base_url": "https://openrouter.ai/api",
+        "base_url": settings.OPENROUTER_DEFAULT_URL,
         "api_key_required": True,
         "capabilities": ["chat", "code", "vision", "embedding", "reasoning", "tool_use", "audio", "multimodal"],
     },

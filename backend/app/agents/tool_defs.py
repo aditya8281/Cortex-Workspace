@@ -693,10 +693,10 @@ async def delete_file(path: str) -> str:
             size = target.stat().st_size
             target.unlink()
             return f"Deleted file: {path} ({size} bytes)"
-    except OSError as exc:
-        return f"Error: {exc}"
     except PermissionError:
         return f"Error: permission denied — {path}"
+    except OSError as exc:
+        return f"Error: {exc}"
     except Exception as exc:
         return f"Error deleting: {exc}"
 
@@ -802,7 +802,7 @@ async def web_search(query: str, max_results: int = 5) -> str:
     found_results: list[dict[str, str]] = []
 
     # ── Path 1: DuckDuckGo Instant Answer API ──────────────────────────────
-    ddg_api_url = f"https://api.duckduckgo.com/?q={encoded}&format=json&no_html=1"
+    ddg_api_url = f"{settings.DUCKDUCKGO_API_BASE_URL}/?q={encoded}&format=json&no_html=1"
     api_html = _fetch(ddg_api_url)
     if api_html:
         try:
@@ -832,7 +832,7 @@ async def web_search(query: str, max_results: int = 5) -> str:
 
     # ── Path 2: DuckDuckGo HTML search ─────────────────────────────────────
     if len(found_results) < max_results:
-        ddg_url = f"https://html.duckduckgo.com/html/?q={encoded}"
+        ddg_url = f"{settings.DUCKDUCKGO_HTML_BASE_URL}/?q={encoded}"
         html = _fetch(ddg_url, timeout=10)
         if html and not _is_captcha(html):
             for m in _re.finditer(

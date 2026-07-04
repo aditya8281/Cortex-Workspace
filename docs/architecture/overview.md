@@ -1,4 +1,4 @@
-Last updated: 2026-06-30
+Last updated: 2026-07-04
 
 # CORTEX Architecture
 
@@ -229,36 +229,37 @@ Feature flag: `CORTEX_NEW_AGENT_LOOP` (default: False) in Settings. When True, d
 
 ## Frontend Architecture
 
-### Next.js 15 App Router
+### Next.js 15 App Router — Redesigned UI
 
-20 real pages + 10 Coming Soon placeholders. Dark-only design system. 12 shared UI components. 72 feature components.
+28 routes total (19 functional + 9 Coming Soon placeholders). Dark-only design system. 12 shared UI components + 6 layout components. ModeShell-based hub navigation.
 
 ```
 frontend/
 ├── src/
 │   ├── app/
-│   │   ├── layout.tsx              # Root layout (Geist font, dark bg)
-│   │   ├── globals.css             # Tailwind directives + design tokens
+│   │   ├── layout.tsx              # Root layout: ModeShell + Dock + NeuralRibbon
+│   │   ├── globals.css             # Tailwind directives + redesign CSS variables
+│   │   ├── page.tsx                # Hub page (widget grid + greeting + command bar)
 │   │   ├── api/[...path]/          # Catch-all proxy → FastAPI backend
-│   │   ├── auth/page.tsx           # Login page
+│   │   ├── auth/page.tsx           # Login page (animated entrance)
 │   │   ├── auth/register/          # Registration page
 │   │   ├── chat/                   # Conversations, streaming, code blocks
 │   │   ├── agents/                 # Agent management, chat, run history
+│   │   ├── cognition/              # Cognition dashboard
+│   │   ├── execution/              # Execution monitoring
 │   │   ├── models/                 # Browse, download, compare, installed
 │   │   ├── awareness/              # System overview (device, env, health, project)
-│   │   ├── awareness/repos/        # Repository management
-│   │   ├── awareness/indexing/     # Indexing config, graph view
-│   │   ├── awareness/context/      # Context and attention system
+│   │   │   ├── repos/              # Repository management
+│   │   │   ├── indexing/           # Indexing config, graph view
+│   │   │   └── context/            # Context and attention system
 │   │   ├── memory/                 # Knowledge graph, search, memory CRUD
 │   │   ├── search/                 # Unified search
 │   │   ├── vault/                  # Encrypted document locker
 │   │   ├── privacy/                # Privacy overview dashboard
-│   │   ├── privacy/audit/          # Audit log viewer
-│   │   ├── privacy/consent/        # Consent management
+│   │   │   ├── audit/              # Audit log viewer
+│   │   │   └── consent/            # Consent management
 │   │   ├── system/                 # System health monitoring
 │   │   ├── settings/               # User settings, profile
-│   │   ├── cognition/              # Cognition dashboard
-│   │   ├── execution/              # Execution monitoring
 │   │   ├── compare/                # Coming Soon — model comparison
 │   │   ├── marketplace/            # Coming Soon
 │   │   ├── notes/                  # Coming Soon
@@ -267,29 +268,26 @@ frontend/
 │   │   ├── apps/                   # Coming Soon
 │   │   ├── knowledge/              # Coming Soon
 │   │   ├── intelligence/           # Coming Soon
-│   │   └── developer/              # Coming Soon
+│   │   ├── developer/              # Coming Soon
+│   │   └── docs/                   # Coming Soon
 │   ├── shared/
 │   │   ├── ui/                     # Badge, Button, Card, Modal, Skeleton, Toast, etc.
-│   │   ├── layout/                 # AppShell, Header, Sidebar, MobileNav
-│   │   ├── auth/                   # AuthProvider
+│   │   ├── layout/                 # ModeShell, Dock, NeuralRibbon, ModeStack, ModeView,
+│   │   │                          # HubWidget, HubGreeting, CommandBar, NeuralParticles
+│   │   ├── auth/                   # AuthProvider (httpOnly cookie auth)
 │   │   ├── ws/                     # MetricsProvider, useWebSocket, useChatTyping
 │   │   ├── downloads/              # DownloadProvider, useDownloadContext
-│   │   ├── design/                 # Design tokens
 │   │   ├── api/                    # API client (apiFetch)
 │   │   ├── lib/                    # cn(), utilities
 │   │   └── types/                  # Shared TypeScript types
 │   └── features/
 │       ├── agents/                 # Agent cards, chat, RunHistory
-│       ├── awareness/              # DeviceCard, HealthCard, EnvironmentCard, ProjectCard, etc.
+│       ├── awareness/              # DeviceCard, HealthCard, EnvironmentCard, ProjectCard
 │       ├── chat/                   # MessageBubble, CodeBlock, ConversationItem, SourcesPanel
-│       ├── cognition/              # Cognition components
-│       ├── dashboard/              # SystemOverview, MetricsRow
-│       ├── developer/              # API client (developer tools)
-│       ├── execution/              # Execution monitoring components
-│       ├── integration/            # Integration components
-│       ├── intelligence/           # Intelligence components
-│       ├── memory/                 # API client (memory/graph/search)
-│       ├── models/                 # ModelCard, BrowseView, InstalledView, DownloadsView, CompareView
+│       ├── cognition/              # Cognition monitoring components
+│       ├── execution/              # Execution status components
+│       ├── memory/                 # Memory search, graph, CRUD
+│       ├── models/                 # ModelCard, BrowseView, InstalledView, DownloadsView
 │       ├── privacy/                # ConsentToggle, AccessControlCard, StorageCard
 │       ├── settings/               # Settings page component
 │       └── system/                 # System health page component
@@ -301,9 +299,11 @@ frontend/
 - **API proxy**: Client-side fetch → Next.js API route → FastAPI. Same-origin, no CORS.
 - **State**: React Context for auth. Component-local state everywhere else. No external store.
 - **Design**: DESIGN.md tokens. Dark-only. Geist font. Tonal elevation (Void → Elevated → Surface → Hover).
+- **Navigation**: Hub-based mode navigation (`/` = hub, Dock switches modes). No persistent header — ModeShell provides context-aware chrome.
 - **SSE streaming**: Chat and agent responses stream via `ReadableStream` line-by-line parsing.
-- **Responsive**: Desktop (fixed 240px sidebar), tablet (overlay sidebar), mobile (bottom tab bar).
+- **Responsive**: Desktop (Dock always visible), tablet (Dock auto-hides), mobile (bottom tab bar).
 - **Token mapping**: `text-text-primary`, `text-text-secondary`, `text-text-muted`, `bg-bg-surface`, `bg-bg-elevated` — NOT `text-primary`, `text-secondary`, `text-muted`, `bg-surface`.
+- **GSAP animations**: Dock entrance, ModeView crossfade, Hub widget stagger, SplitText character reveals, Flip list transitions.`
 
 ---
 

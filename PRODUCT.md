@@ -1,4 +1,4 @@
-Last updated: 2026-07-01
+Last updated: 2026-07-04
 
 # Product
 
@@ -22,7 +22,7 @@ Success means: the interface disappears into the task. Users feel like they are 
 
 | Area | State |
 |------|-------|
-| Backend API | 200+ REST + 3 WebSocket endpoints across 10 domain routers — production-ready |
+| Backend API | 260+ REST + 4 WebSocket endpoints across 10 domain routers — production-ready |
 | Auth + Vault | Production-quality — JWT + Argon2, Fernet encryption |
 | Agent System | Agent loop, run manager, stall detection, verifier, compactor |
 | Memory System | Episodic, semantic, working memory with graph search |
@@ -34,7 +34,7 @@ Success means: the interface disappears into the task. Users feel like they are 
 | Frontend code | 17 page files, 76 feature components, 25 shared components, 17,348 LoC |
 | Tests | 194 files, 21,784 LoC, 2,077 tests |
 | Docs | 32 documentation files |
-| Commits | 739 |
+| Commits | 791 |
 
 ## Brand Personality
 

@@ -102,6 +102,23 @@ class Settings(BaseSettings):
     QDRANT_PORT: int = 6333
     QDRANT_PREFER_GRPC: bool = False
 
+    @property
+    def QDRANT_URL(self) -> str:
+        return f"http://{self.QDRANT_HOST}:{self.QDRANT_PORT}"
+
+    # Default provider base URLs (seed data defaults — users override via UI)
+    OLLAMA_DEFAULT_URL: str = "http://localhost:11434"
+    LLAMACPP_DEFAULT_URL: str = "http://localhost:1234"
+    HUGGINGFACE_DEFAULT_URL: str = "https://huggingface.co"
+    OPENROUTER_DEFAULT_URL: str = "https://openrouter.ai/api"
+
+    # Web search engine URLs (configurable to support API version changes)
+    DUCKDUCKGO_API_BASE_URL: str = "https://api.duckduckgo.com"
+    DUCKDUCKGO_HTML_BASE_URL: str = "https://html.duckduckgo.com/html"
+
+    # CSP connect-src override for development (allows localhost WS for hot-reload)
+    CSP_DEV_CONNECT_SRC: str = "http://localhost:* ws://localhost:*"
+
     # LLM Settings
     LLM_PROVIDER: str = "auto"  # "auto", "llama_cpp", "ollama", "none"
     LLM_MODEL_PATH: str = ""  # Path to GGUF model file

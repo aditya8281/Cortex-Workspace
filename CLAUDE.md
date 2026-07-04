@@ -1,4 +1,4 @@
-Last updated: 2026-06-30
+Last updated: 2026-07-04
 
 # CLAUDE.md — CORTEX Control Plane
 
@@ -356,12 +356,12 @@ Frontend: Vitest + jsdom + React Testing Library.
 | Test LoC | 21,784 |
 | Backend tests | 2,077 collected |
 | API endpoint files | 59 (10 domains) |
-| Frontend pages | 20 real + 10 Coming Soon |
+| Frontend pages | 19 real + 9 Coming Soon |
 | Frontend components | 72 feature + 12 shared UI |
-| Database migrations | 13 active |
+| Database migrations | 17 active |
 | Documentation files | 32 |
-| Git commits | 740+ |
-| OpenAPI routes | 218 registered
+| Git commits | 791 |
+| OpenAPI routes | 260+ registered
 
 ## Environment
 

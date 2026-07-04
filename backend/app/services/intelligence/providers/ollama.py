@@ -8,6 +8,7 @@ from collections.abc import Callable
 import httpx
 import structlog
 
+from backend.app.core.config import settings
 from backend.app.services.intelligence.providers.base import (
     ProviderAdapter,
     ProviderDownloadResult,
@@ -21,8 +22,9 @@ logger = structlog.get_logger()
 class OllamaProvider(ProviderAdapter):
     """Ollama local model server provider."""
 
-    def __init__(self, base_url: str = "http://localhost:11434"):
-        self._base_url = base_url.rstrip("/")
+    def __init__(self, base_url: str | None = None):
+        url = base_url or settings.OLLAMA_DEFAULT_URL
+        self._base_url = url.rstrip("/")
         self._client = httpx.AsyncClient(base_url=self._base_url, timeout=30.0)
 
     @property
@@ -65,7 +67,7 @@ class OllamaProvider(ProviderAdapter):
             logger.error("ollama_list_models_failed", error=str(e))
             return []
 
-    async def get_model_variants(self, model_id: str) -> list[ProviderVariantInfo]:
+    async def get_model_variants(self, _model_id: str) -> list[ProviderVariantInfo]:
         return []
 
     async def get_model_detail(self, model_id: str) -> ProviderModelInfo | None:
@@ -92,7 +94,7 @@ class OllamaProvider(ProviderAdapter):
     async def download_model(
         self,
         model_id: str,
-        variant_id: str | None = None,
+        _variant_id: str | None = None,
         on_progress: Callable[[float], None] | None = None,
     ) -> ProviderDownloadResult:
         try:
@@ -115,7 +117,7 @@ class OllamaProvider(ProviderAdapter):
             logger.error("ollama_download_failed", model_id=model_id, error=str(e))
             return ProviderDownloadResult(success=False, error_message=str(e))
 
-    async def cancel_download(self, model_id: str) -> bool:
+    async def cancel_download(self, _model_id: str) -> bool:
         return False
 
     async def delete_model(self, model_id: str) -> bool:
