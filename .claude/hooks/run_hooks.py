@@ -38,7 +38,8 @@ PHASES = {
     "pre-commit": ["ui-review", "code-quality"],
     "pre-push": ["code-quality", "architecture", "contract", "docs-consistency", "skill-discovery"],
     "pre-merge": list(HOOKS.keys()),
-    "on-change": ["code-quality", "contract"],
+    "on-change": ["code-quality", "contract", "docs-consistency"],
+    "post-commit": [],  # Post-commit hooks run via git hook, not here
 }
 
 

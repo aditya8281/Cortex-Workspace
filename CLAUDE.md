@@ -336,6 +336,27 @@ Every command reads `.claude/ecosystem/feedback.json` on entry (last 10 entries 
 - **WS protocol**: CORS middleware must echo `sec-websocket-protocol` back for browser WS connections. The `CORSMiddlewareWithWS` class handles this.
 - **`.env.local` determines proxy destination**: Next.js reads `CORTEX_BACKEND_URL` from `.env.local` to rewrite `/api/*` to the backend. If `.env.local` points to wrong port, all API calls return 404.
 
+## Docs Protocol (Ecosystem Rule)
+
+**Every major change MUST update corresponding docs.** This is enforced by:
+
+1. **Post-commit hook** (`.git/hooks/post-commit`): After each commit, checks if code changed without corresponding doc updates. Emits warnings if mismatches found.
+2. **On-change hook** (`docs-consistency`): Runs during development to verify docs stay accurate.
+3. **Pre-push hook**: Full docs consistency check before push.
+
+### Code-to-Doc Mapping
+
+| When You Change | Update These |
+|-----------------|-------------|
+| Backend config/config.py | `docs/reference/api.md`, `CLAUDE.md` |
+| Models or migrations | `docs/reference/database.md` |
+| API routes | `docs/reference/api.md` |
+| Backend services/agents | `docs/architecture/overview.md` |
+| Frontend pages/layout | `docs/architecture/overview.md`, `PRODUCT.md`, `STATUS.md` |
+| Skills/commands/hooks | `CLAUDE.md` |
+
+Run `make hooks` to check everything before pushing.
+
 ## Testing
 
 Tests at project root in `tests/`. SQLite in-memory, mocked external services. No real Postgres/Redis/Qdrant needed.
