@@ -19,8 +19,12 @@
 | Version | Name | What It Delivers | Status |
 |---------|------|------------------|--------|
 | **v1.01–v1.07** | Foundation → Interaction | Backend + Frontend + Agents + Memory + Vault + Developer Tools | ✅ Complete |
-| **v1.08** | The Planning | Autonomous planning, version management, progress tracking | 🔜 Next |
+| **v1.08** | Awareness Expansion | Desktop, terminal, browser, clipboard, workspace, notification, calendar, email, system resource awareness | 🔜 Next |
 | **v1.09** | The Knowledge | Knowledge management, learning, cross-conversation memory | 📋 Planned |
-| **v1.10–v1.14** | Scheduler → Polished | Cron scheduling, web search, AST engine, performance, polish | 📋 Planned |
+| **v1.10** | Planning & Orchestration | Task decomposition, scheduling, parallel execution, goal management, orchestration | 📋 Planned |
+| **v1.11** | Interaction & Communication | Voice, command palette, proactive assistance, multi-modal, ambient intelligence | 📋 Planned |
+| **v1.12** | Developer Intelligence | Multi-language AST, LSP integration, code-aware tools, agent-in-loop, subagent delegation | 📋 Planned |
+| **v1.13** | Utility & Integration | Calendar, email, tasks, notes, contacts, extensions, dashboard, sync | 📋 Planned |
+| **v1.14** | Advanced Intelligence | Strategy generation, self-evaluation, analogy recognition, causal reasoning | 📋 Planned |
 
 See `.agents/plans/versions/` for individual version plans.

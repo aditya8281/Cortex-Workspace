@@ -15,7 +15,7 @@ This document is the navigation layer for the entire Cortex implementation roadm
 
 ## Current Repository State
 
-**Last updated:** 2026-06-30
+**Last updated:** 2026-07-04
 
 The current repository contains:
 
@@ -39,8 +39,8 @@ The current repository contains:
 | v1.03 | Memory Foundation | 5/5 ✅ | Episodic/semantic/working memory, graph services, memory search, forgetting, 35 memory API endpoints |
 | v1.04 | Awareness Foundation | 4/4 ✅ | Filesystem indexing, repository scanning, project detection, device info, health monitoring, 58 awareness tests |
 | v1.05 | Privacy & Trust | 4/4 ✅ | 6 privacy models, encryption (Fernet), access control, audit logging, consent, data export, transparency, vault management, 79 privacy tests |
-| v1.06 | Cognition & Execution | 8/8 ✅ | Agent system hardening, integrity engines, execution monitoring, cognition dashboard |
-| v1.07 | Interaction & Models | 6/6 ✅ | SSE streaming UI, chat interface, agent dashboard, models page redesign, download manager, 2077 tests |
+| v1.06 | Cognition & Execution | 5/5 ✅ | Agent system hardening, integrity engines, execution monitoring, cognition dashboard |
+| v1.07 | Interaction & Models | 4/4 ✅ | SSE streaming UI, chat interface, agent dashboard, models page redesign, download manager, 2068 tests |
 
 ### What Works (After v1.01–v1.07)
 
@@ -52,19 +52,19 @@ The current repository contains:
 - **Event bus:** 30 event types, 8 handlers, cross-domain communication
 - **MCP integration:** Discovery, wrapper, transport, config, search, bridge
 - **Observability:** Token counting, TPS, context window tracking, timing, logging, baseline metrics
-- **Frontend:** 30 pages (20 real + 10 Coming Soon), 84 components, dark-only design system
+- **Frontend:** 28 pages (19 real + 9 Coming Soon), 84 components, dark-only design system
 - **Auth:** JWT access + refresh tokens, CSRF double-submit
 - **Integration:** Model downloads (pause/resume/reorder/bulk), sync, Ollama catalog, recommended models
-- **2077 tests passing**
+- **2068 tests passing**
 
 ### What's Not Yet Built (v1.08–v1.14)
 
 | Version | Name | Phases | Status |
 |---------|------|--------|--------|
-| v1.08 | The Planning | — | Next — autonomous planning, version management |
+| v1.08 | Awareness Expansion | 5 | Next — desktop, terminal, browser, clipboard, workspace, notification, calendar, email awareness |
 | v1.09 | The Knowledge | — | In planning — 18 phases, 108 tasks |
-| v1.10 | The Scheduler | — | Not started |
-| v1.11 | The Researcher | — | Not started |
+| v1.10 | Planning & Orchestration | — | Not started |
+| v1.11 | Interaction & Communication | — | Not started |
 | v1.12 | The Developer | — | In planning — 11 phases, 23 capabilities |
 | v1.13 | The Optimizer | — | Not started |
 | v1.14 | The Polished | — | Not started |

@@ -80,10 +80,10 @@ CORTEX is built across 14 executable versions (v1.01–v1.14), preceded by a bas
 | **v1.05** | The Vault | Fernet encryption, secure password cache, vault CLI | ✅ |
 | **v1.06** | The Developer | Skills, hooks, commands, developer ecosystem | ✅ |
 | **v1.07** | The Interaction | SSE streaming UI, chat interface, agent dashboard | ✅ |
-| **v1.08** | The Planning | Autonomous planning, version management, progress tracking | Next |
+| **v1.08** | Awareness Expansion | Desktop, terminal, browser, clipboard, workspace, notifications, calendar, email, and system resource awareness | Next |
 | **v1.09** | The Knowledge | Knowledge management (directory ingestion, sync, search, graph) + Learning (preferences, workflows, habits, feedback, personalization, patterns, anomaly detection) + Cross-conversation memory (archive, semantic search, date purge) + Memory upgrades (SM-2 forgetting, consolidation, compression, dynamic budget, semantic scoring, prospective memory) | In planning — 18 phases, 108 tasks |
-| **v1.10** | The Scheduler | Cron-based task scheduling, recurring agent actions | — |
-| **v1.11** | The Researcher | Web search, deep research, citation management | — |
+| **v1.10** | Planning & Orchestration | Task decomposition, scheduling, parallel execution, goal management, workflow orchestration | — |
+| **v1.11** | Interaction & Communication | Voice, command palette, proactive assistance, multi-modal, ambient intelligence | — |
 | **v1.12** | The Developer | Multi-language AST engine (17 languages), LSP integration (diagnostics, completion, hover, goto-def, find-refs), code-aware agent tools (rename, extract, find-refs, format, lint, edit), agent-in-the-loop coding protocol (write→review→test→rewrite cycles), subagent delegation system (decompose, dispatch, parallel fan-out, result synthesis), code understanding & review, doc/test generation, refactoring with blast radius, debug analysis, security/performance/dependency analysis, git intelligence, CI/CD integration | In planning — 11 phases, 23 capabilities |
 | **v1.13** | The Optimizer | Performance tuning, caching strategy, monitoring | — |
 | **v1.14** | The Polished | UI polish, accessibility, documentation completeness | — |
@@ -98,7 +98,7 @@ CORTEX is built across 14 executable versions (v1.01–v1.14), preceded by a bas
 | **v5** | The Workspace | Email, calendar, tasks, notes, documents, contacts |
 | **v6** | The Ecosystem | Marketplace, graph intelligence, cross-encoder, polish |
 
-**Current state:** v1.01–v1.07 complete. v1.09 (The Knowledge) in planning — 18 phases, 108 tasks, 28 capabilities. Backend production-ready. Frontend fully built — 30 pages (20 real + 10 Coming Soon), 84 components. Next: v1.08 (The Planning).
+**Current state:** v1.01–v1.07 complete. v1.09 (The Knowledge) in planning — 18 phases, 108 tasks, 28 capabilities. v1.12 (The Developer) in planning — 11 phases, 23 capabilities. Backend production-ready. Frontend fully built — 28 pages (19 real + 9 Coming Soon), 84 components. Next: v1.08 (Awareness Expansion).
 
 ## Execution Contract
 
