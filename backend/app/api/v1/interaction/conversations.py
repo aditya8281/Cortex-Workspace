@@ -377,7 +377,7 @@ async def _generate_response_task_impl(
         intent_hint = build_tool_choice_hint(intent)
         if intent_hint:
             system_content += intent_hint
-            logger.info(
+            logger.debug(
                 "Intent router: %s (confidence=%.2f) — hint injected",
                 intent.tools_needed or ["none"],
                 intent.confidence,
@@ -553,7 +553,7 @@ async def _generate_response_task_impl(
                     if thinking_content:
                         buffer.push(f"data: {json.dumps({'type': 'thinking', 'content': thinking_content})}\n\n")
 
-            logger.info(
+            logger.debug(
                 "Streaming complete iter=%d: %d chars, %d tool calls",
                 tool_iteration,
                 len(content),
@@ -841,7 +841,7 @@ async def send_message(
 
     The frontend should subscribe to GET /conversations/{id}/stream after this.
     """
-    logger.info(
+    logger.debug(
         "send_message called: conv=%s user=%s content_len=%d",
         conversation_id,
         current_user.id,

@@ -100,7 +100,7 @@ class OllamaProvider(LLMProvider):
         data = resp.json()
         pt = data.get("prompt_eval_count", 0)
         ct = data.get("eval_count", 0)
-        logger.info(
+        logger.debug(
             "Ollama inference: model=%s, prompt_tokens=%d, completion_tokens=%d",
             model,
             pt,
@@ -181,7 +181,7 @@ class OllamaProvider(LLMProvider):
 
         pt = data.get("prompt_eval_count", 0)
         ct = data.get("eval_count", 0)
-        logger.info(
+        logger.debug(
             "Ollama chat_with_tools: model=%s, prompt=%d, completion=%d, tool_calls=%s",
             model,
             pt,

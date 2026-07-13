@@ -113,12 +113,12 @@ class EventBus:
     async def start(self) -> None:
         """Mark bus as started. No-op for in-process bus."""
         self._started = True
-        logger.info("Event bus started (in-process mode)")
+        logger.debug("Event bus started (in-process mode)")
 
     async def stop(self) -> None:
         """Mark bus as stopped. Cancel any pending handler tasks."""
         self._started = False
-        logger.info("Event bus stopped")
+        logger.debug("Event bus stopped")
 
 
 # Module-level singleton — same pattern as llm_manager, redis_cache

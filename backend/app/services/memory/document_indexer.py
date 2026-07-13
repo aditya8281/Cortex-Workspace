@@ -365,7 +365,7 @@ class DocumentIndexer:
                     else:
                         stats["files_skipped"] += 1
                 except Exception as e:
-                    logger.warning("Error indexing %s: %s", fpath, e)
+                    logger.warning("Index error (doc): %s — %s", fpath, e)
                     stats["errors"] += 1
 
         return stats

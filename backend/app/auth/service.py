@@ -29,7 +29,7 @@ logger = logging.getLogger(__name__)
 
 async def register_user(db: Session, payload: UserRegisterPayload, ip: str | None = None):
     t0 = time.monotonic()
-    logger.info("[REGISTER] ENTER username=%s ip=%s", payload.username, ip)
+    logger.debug("[REGISTER] ENTER username=%s ip=%s", payload.username, ip)
 
     if payload.password != payload.confirm_password:
         raise HTTPException(status_code=400, detail="Passwords do not match")
@@ -52,9 +52,9 @@ async def register_user(db: Session, payload: UserRegisterPayload, ip: str | Non
 
     try:
         t_db = time.monotonic()
-        logger.info("[REGISTER] BEFORE_DB_WRITE")
+        logger.debug("[REGISTER] BEFORE_DB_WRITE")
         db_user = create_user(db, payload)
-        logger.info(
+        logger.debug(
             "[REGISTER] AFTER_DB_WRITE user_id=%s elapsed=%.2fs", getattr(db_user, "id", None), time.monotonic() - t_db
         )
 
@@ -103,7 +103,7 @@ async def register_user(db: Session, payload: UserRegisterPayload, ip: str | Non
 
 async def login_user_service(db: Session, username: str, password: str, ip: str | None = None):
     t0 = time.monotonic()
-    logger.info("[LOGIN] ENTER username=%s ip=%s", username, ip)
+    logger.debug("[LOGIN] ENTER username=%s ip=%s", username, ip)
 
     blocked = await is_blocked(ip or "", username)
     if blocked:
@@ -112,9 +112,9 @@ async def login_user_service(db: Session, username: str, password: str, ip: str 
         raise HTTPException(status_code=429, detail="Too many login attempts. Try again later.")
 
     t_db = time.monotonic()
-    logger.info("[LOGIN] BEFORE_DB_READ")
+    logger.debug("[LOGIN] BEFORE_DB_READ")
     user = authenticate_user(db, username, password)
-    logger.info("[LOGIN] AFTER_DB_READ elapsed=%.2fs found=%s", time.monotonic() - t_db, user is not None)
+    logger.debug("[LOGIN] AFTER_DB_READ elapsed=%.2fs found=%s", time.monotonic() - t_db, user is not None)
 
     if not user:
         await record_login_failure(ip or "", username)

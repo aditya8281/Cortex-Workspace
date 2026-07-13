@@ -116,7 +116,7 @@ class FileWatcherV2:
             return
         self._observer = Observer()
         self._observer.start()  # type: ignore[attr-defined]
-        logger.info("File watcher started")
+        logger.debug("File watcher started")
 
     def stop(self) -> None:
         if self._observer and self._observer.is_alive():  # type: ignore[attr-defined]
@@ -125,7 +125,7 @@ class FileWatcherV2:
             if self._observer.is_alive():  # type: ignore[attr-defined]
                 logger.warning("File watcher did not stop within timeout")
             else:
-                logger.info("File watcher stopped")
+                logger.debug("File watcher stopped")
         self._observer = None
         self._watched.clear()
 

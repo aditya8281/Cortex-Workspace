@@ -70,7 +70,7 @@ async def lifespan(app: FastAPI):
     # (uvicorn's dictConfig at startup overwrites any handlers added at import time)
     setup_logging(force=True)
 
-    logger.info(f"{settings.APP_NAME} started")
+    logger.info("%s started", settings.APP_NAME)
 
     try:
         ensure_system_dirs()

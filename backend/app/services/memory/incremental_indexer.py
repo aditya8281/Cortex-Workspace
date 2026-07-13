@@ -160,7 +160,7 @@ class IncrementalIndexer:
                 result.files_indexed += 1
                 result.chunks_created += chunk_count
             except Exception as exc:
-                logger.warning("Error indexing %s: %s", rel_path, exc)
+                logger.warning("Index error (incr): %s — %s", rel_path, exc)
                 result.files_errors += 1
                 if existing:
                     existing.status = "error"
