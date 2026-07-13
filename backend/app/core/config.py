@@ -39,7 +39,12 @@ class Settings(BaseSettings):
     DATABASE_URL: str = ""  # Must be set via environment variable
     REDIS_URL: str = "redis://localhost:6379/0"
     ENV: str = "development"
-    VRAM_CLEANUP: bool = True  # Run 'ollama stop' after each LLM response to free GPU memory
+    VRAM_MANAGEMENT: str = "pressure"  # "off" | "pressure" | "always"
+    #   "off"      — never unload models, keep them warm (fastest responses)
+    #   "pressure" — unload only when VRAM usage exceeds threshold (balanced)
+    #   "always"   — unload after every response (frees VRAM, slows next response)
+    VRAM_PRESSURE_THRESHOLD: float = 0.75  # Unload when VRAM usage exceeds this fraction
+    VRAM_CHECK_COOLDOWN: int = 30  # Seconds between VRAM usage checks (avoid polling overhead)
     CORTEX_ROOT: str | None = None
     MEMORY_PATH: str | None = Field(
         default=None,

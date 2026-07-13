@@ -359,7 +359,9 @@ All routes under `/api/v1/` (integration router has no prefix).
 | `LLM_BATCH_SIZE` | `2048` | Prompt processing batch size |
 | `LLM_CONCURRENCY` | `4` | Max concurrent LLM requests |
 | `LLM_TIMEOUT` | `120.0` | LLM request timeout (seconds) |
-| `VRAM_CLEANUP` | `True` | Ollama stop after each response to free GPU |
+| `VRAM_MANAGEMENT` | `"pressure"` | VRAM mode: `off` (fastest), `pressure` (balanced), `always` (frees VRAM) |
+| `VRAM_PRESSURE_THRESHOLD` | `0.75` | Fraction of VRAM that triggers model unload (0.0–1.0) |
+| `VRAM_CHECK_COOLDOWN` | `30` | Seconds between VRAM usage polls |
 | `QDRANT_HOST` | `localhost` | Qdrant vector DB host |
 | `QDRANT_PORT` | `6333` | Qdrant vector DB port |
 | `DUCKDUCKGO_API_BASE_URL` | `https://api.duckduckgo.com` | Web search API base URL |

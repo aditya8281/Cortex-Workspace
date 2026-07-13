@@ -51,22 +51,41 @@ logger = logging.getLogger(__name__)
 
 
 async def _unload_model(model_name: str) -> None:
-    """Run 'ollama stop' to free GPU VRAM after an LLM response.
+    """Manage GPU VRAM by deciding whether to unload the model.
 
-    Runs in background — never blocks the agent loop.
-    Called automatically after llm_chat() returns.
-    This is critical for GPUs with limited VRAM (e.g. 6GB).
+    Behavior controlled by settings.VRAM_MANAGEMENT:
+
+      "off"      — never unload, always keep model warm (fastest)
+      "pressure" — unload only when VRAM usage exceeds threshold (default)
+      "always"   — unload after every response (old behavior, frees VRAM)
+
+    The "pressure" mode polls VRAM usage via nvidia-smi/rocm-smi on a
+    cooldown timer to avoid repeated subprocess overhead.  When VRAM
+    can't be measured (no GPU, no driver) it keeps the model loaded —
+    safe default since there's nothing to free.
     """
     from backend.app.core.config import settings
 
-    if not settings.VRAM_CLEANUP or not model_name or model_name == "unknown":
+    if settings.VRAM_MANAGEMENT == "off":
         return
 
-    # Extract short model name (e.g. "qwen3:8b" from full identifier)
-    name = model_name.split("/")[-1].split(":")[0]
-    full_name = model_name
-    if ":" not in full_name and name:
-        full_name = name
+    if not model_name or model_name == "unknown":
+        return
+
+    # Pressure mode: check VRAM before deciding to unload
+    if settings.VRAM_MANAGEMENT == "pressure":
+        from backend.app.core.vram_monitor import check_vram_pressure
+
+        threshold = settings.VRAM_PRESSURE_THRESHOLD
+        cooldown = settings.VRAM_CHECK_COOLDOWN
+        if not check_vram_pressure(threshold=threshold, cooldown=cooldown):
+            logger.debug("VRAM OK — keeping model %s loaded", model_name)
+            return
+
+    # Strip namespace prefix for `ollama stop` (e.g. "myuser/qwen3:8b" → "qwen3:8b")
+    full_name = model_name.split("/")[-1]
+    if not full_name:
+        return
 
     try:
         proc = await asyncio.create_subprocess_exec(
@@ -77,9 +96,10 @@ async def _unload_model(model_name: str) -> None:
             stderr=asyncio.subprocess.DEVNULL,
         )
         await asyncio.wait_for(proc.wait(), timeout=5)
-        logger.debug("VRAM cleanup: stopped model %s", full_name)
-    except (asyncio.TimeoutError, FileNotFoundError, ProcessLookupError):
-        pass  # Non-critical — best effort
+        mode_label = "pressure" if settings.VRAM_MANAGEMENT == "pressure" else "always"
+        logger.info("VRAM cleanup (%s): stopped model %s", mode_label, full_name)
+    except (asyncio.TimeoutError, FileNotFoundError, ProcessLookupError) as exc:
+        logger.debug("VRAM cleanup skipped for %s: %s", full_name, exc)
 
 
 # ── Agent loop constants (all configurable via config.py) ──────────────
