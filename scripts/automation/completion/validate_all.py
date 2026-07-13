@@ -4,13 +4,17 @@
 Checks: lint, tests, build, schema, API conventions.
 """
 
+import os
 import subprocess
 import sys
+
+# Find repo root: walk up from scripts/automation/completion/
+_REPO_ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", ".."))
 
 
 def run_check(label, cmd):
     print(f"--- {label} ---")
-    result = subprocess.run(cmd, capture_output=True, text=True, cwd="/home/adi/Desktop/Cortex-Workspace")
+    result = subprocess.run(cmd, capture_output=True, text=True, cwd=_REPO_ROOT)
     if result.returncode == 0:
         print(f"  ✓ {label} passed")
         return True

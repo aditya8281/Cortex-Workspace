@@ -123,6 +123,15 @@ class Settings(BaseSettings):
     LLM_PROVIDER: str = "auto"  # "auto", "llama_cpp", "ollama", "none"
     LLM_MODEL_PATH: str = ""  # Path to GGUF model file
     OLLAMA_BASE_URL: str = "http://localhost:11434"
+
+    @field_validator("OLLAMA_BASE_URL", mode="before")
+    @classmethod
+    def ollama_url_not_empty(cls, v: str) -> str:
+        """Treat empty-string env overrides as unset, preserving the default."""
+        if v is None or (isinstance(v, str) and v.strip() == ""):
+            return "http://localhost:11434"
+        return v
+
     LLM_CONTEXT_SIZE: int = 8192  # Increased from 4096 for longer chat context
     LLM_GPU_LAYERS: int = 0  # GPU offloading for llama.cpp (0 = CPU only)
     LLM_THREADS: int = 8  # CPU threads for llama.cpp (Ryzen 7840HS = 16 cores, use 8)

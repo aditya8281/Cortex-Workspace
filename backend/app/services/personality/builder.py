@@ -99,15 +99,14 @@ def _retrieve_memories(
     preferences, corrections) even when the current message is unrelated
     to any stored memory. The ILIKE search adds topical relevance on top.
     """
-    # 1. Core identity: always the highest-confidence memories
-    #    These are the things Cortex knows about the user NO MATTER WHAT.
+    # 1. Core identity: top memories (kept small to avoid overwhelming current context)
     #    min_confidence=0.3 filters out low-quality or fabricated memories.
-    core = ltm.search(user_id, min_confidence=0.3, limit=7)
+    core = ltm.search(user_id, min_confidence=0.3, limit=3)
 
-    # 2. Topical: relevance-based search
+    # 2. Topical: relevance-based search (primary path — what's relevant NOW)
     relevant = []
     if user_message:
-        relevant = ltm.search(user_id, query=user_message, min_confidence=0.3, limit=3)
+        relevant = ltm.search(user_id, query=user_message, min_confidence=0.3, limit=5)
 
     # 3. Merge by id, core first (higher confidence), then topical
     seen_ids: set[int] = set()

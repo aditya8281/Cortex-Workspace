@@ -42,7 +42,7 @@ class UserWorkspace:
     """Filesystem-based storage for all user-specific data.
 
     Usage:
-        ws = UserWorkspace("/home/adi/CortexStorage/adi")
+        ws = UserWorkspace("/path/to/storage/username")
         ws.conversations.save_message(conv_id, "user", "hello")
         msgs = ws.conversations.get_messages(conv_id)
     """

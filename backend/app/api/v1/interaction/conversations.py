@@ -279,7 +279,14 @@ async def _generate_response_task_impl(
     except Exception:
         logger.error("RAG pipeline failed", exc_info=True)
 
-    history = svc.get_context_messages(conversation_id, max_tokens=28000)
+    # ── Context budget: fit inside model's window ──────────────────
+    # Total sent = system (~3k) + history + tool results (~1k/it) + generation
+    # Reserve 512 for gen output, leave rest for system + tools
+    _reserve = 512
+    _system_estimate = 3000
+    _tool_estimate = min(6, _MAX_CHAT_TOOL_ITERATIONS) * 500  # ~500 tokens per tool result
+    _history_budget = max(2000, min(20000, settings.LLM_CONTEXT_SIZE - _system_estimate - _tool_estimate - _reserve))
+    history = svc.get_context_messages(conversation_id, max_tokens=_history_budget)
 
     # Build system prompt from personality config + memories (isolated session)
     from backend.app.services.personality.builder import build_system_prompt
@@ -304,26 +311,68 @@ async def _generate_response_task_impl(
         system_content += f"\n\nRelevant context from the codebase:\n\n{context_block}"
         system_content += "\nCite sources using [1], [2], etc. when referencing specific files."
 
-    # Add tool descriptions to system prompt
+    # ── Tool descriptions with usage rules ───────────────────────
     registry = get_tool_registry()
     policy = default_policy()
-    tool_lines: list[str] = []
+    tool_rules: list[str] = []
+
+    # Group tools by category
+    tool_categories: dict[str, list[str]] = {}
     for t in registry.get_all():
+        cat = t.category or "general"
+        if cat not in tool_categories:
+            tool_categories[cat] = []
         try:
             props = t.schema.get("function", {}).get("parameters", {}).get("properties", {})
             param_desc = (
-                ", ".join(f"{name}: {prop.get('description', name)}" for name, prop in props.items()) if props else ""
+                ", ".join(f"{name}: {prop.get('description', name)}" for name, prop in props.items())
+                if props
+                else ""
             )
             req = " [REQUIRES APPROVAL]" if t.requires_approval else ""
-            tool_lines.append(f"  - {t.name}: {t.description} ({param_desc}){req}")
+            tool_categories[cat].append(f"    - {t.name}: {t.description} ({param_desc}){req}")
         except Exception:
-            tool_lines.append(f"  - {t.name}: {t.description}")
+            tool_categories[cat].append(f"    - {t.name}: {t.description}")
 
-    if tool_lines:
-        system_content += "\n\nAvailable tools:\n" + "\n".join(tool_lines)
+    if tool_categories:
+        tool_rules.append(
+            "## TOOL USE RULES\n"
+            "Call a tool ONLY when you genuinely need to:\n"
+            "  - Read a file, search the web, run a command, get system info\n"
+            "  - Write/edit files, execute git operations, search memory\n"
+            "\n"
+            "Do NOT call a tool when:\n"
+            "  - The user is just chatting, asking a question, or making a request\n"
+            "    that you can answer from what you already know\n"
+            "  - The answer is in your training data or can be logically derived\n"
+            "  - The user didn't ask for something that requires external action\n"
+            "\n"
+            "HOW TO CALL:\n"
+            "  TOOL_CALL: tool_name(param=value, param2=value2)\n"
+            "  Put TOOL_CALL on its own line. Explain what you're doing FIRST, "
+            "then call the tool. After results come back, incorporate them.\n"
+            "\n"
+            "CRITICAL: After a tool returns, RE-READ the user's last message "
+            "and answer IT — don't get stuck on intermediate tool outputs.\n"
+            "Never call a tool more than once with the same arguments.\n"
+        )
+
+        tool_rules.append("Available tools by category:")
+        cat_order = ["system", "code", "files", "web", "knowledge", "general"]
+        for cat in cat_order:
+            if cat in tool_categories:
+                label = cat.capitalize()
+                tool_rules.append(f"  [{label}]")
+                tool_rules.extend(tool_categories[cat])
+        for cat in tool_categories:
+            if cat not in cat_order:
+                label = cat.capitalize()
+                tool_rules.append(f"  [{label}]")
+                tool_rules.extend(tool_categories[cat])
+
+        system_content += "\n\n" + "\n".join(tool_rules)
 
         # Intent-based routing: classify the user message and inject tool hints.
-        # This helps small models (3-8B) that might ignore the tool list.
         intent = classify_intent_tools(user_content)
         intent_hint = build_tool_choice_hint(intent)
         if intent_hint:
@@ -334,6 +383,24 @@ async def _generate_response_task_impl(
                 intent.confidence,
             )
 
+    # ── Binding focus instruction ──────────────────────────────
+    system_content += (
+        "\n\n═══════════════════════════════════════════════════\n"
+        "⚠️  CRITICAL: YOU MUST ANSWER THE USER'S LAST MESSAGE\n"
+        "═══════════════════════════════════════════════════\n\n"
+        "The user's LAST message in this conversation is your ONLY task.\n"
+        "- Ignore ALL previous messages except as background context.\n"
+        "- If a previous question asked X and now they ask Y: ANSWER Y.\n"
+        "- If you just received tool results: USE THEM to answer the question.\n"
+        '  Do NOT call another tool unless you genuinely lack information.\n'
+        "- If the user changes the subject: FOLLOW THEM. Drop the old topic.\n"
+        "- After your last tool call: PRODUCE A FINAL ANSWER. Not another tool call.\n"
+        "\n"
+        "FAILURE MODE: Calling tools in a loop without answering is a bug.\n"
+        "After tool results arrive, your first action should be answering.\n"
+        "═══════════════════════════════════════════════════\n"
+    )
+
     # Build message history for LLM
     llm_messages = [LLMMessage(role="system", content=system_content)]
     for msg in history:  # type: ignore[attr-defined]
@@ -343,6 +410,11 @@ async def _generate_response_task_impl(
     thinking_content = ""
     response_tokens = 0
     total_tool_calls = 0
+
+    # ── Tool-loop guard: break out of tool-only spiral ─────
+    # Tracks consecutive iterations where model emits only tool calls
+    # without visible text. After 2+ such iterations, force-break.
+    _consecutive_tool_only = 0
 
     # No native tool detection — always use streaming + text-based TOOL_CALL
     # parsing for ALL iterations. This guarantees per-token delivery every time.
@@ -488,11 +560,47 @@ async def _generate_response_task_impl(
                 len(tool_calls),
             )
 
+            # ── Update visible-text tracking ─────────────────────────
+            visible_text = _strip_tool_calls(content).strip()
+            if visible_text:
+                _consecutive_tool_only = 0
+            elif tool_calls:
+                _consecutive_tool_only += 1
+                logger.info(
+                    "Tool-only iteration %d (%d consecutive) for conv=%d",
+                    tool_iteration,
+                    _consecutive_tool_only,
+                    conversation_id,
+                )
+
             if not tool_calls and not content:
                 if tool_iteration == 0:
                     content = "I don't have a response for that right now."
                 else:
-                    break
+                    # Tool calls fired but model produced no follow-up text.
+                    # Surface the tool results we already have rather than going silent.
+                    logger.warning(
+                        "Empty response after tool calls iter=%d for conv=%d — generating fallback",
+                        tool_iteration,
+                        conversation_id,
+                    )
+                    # Collect the last few tool results from llm_messages
+                    tool_results = [
+                        m.content for m in llm_messages[-3:]
+                        if hasattr(m, 'content') and 'TOOL RESULT' in (m.content or '')
+                    ]
+                    if tool_results:
+                        content = (
+                            "Here's what I found:\n\n" +
+                            "\n\n".join(tool_results[-2:]) +
+                            "\n\nLet me know if you need more detail."
+                        )
+                    else:
+                        content = "Done. Let me know what you need next."
+                    response_tokens = estimate_tokens(content)
+                    buffer.push(
+                        f"data: {json.dumps({'type': 'chunk', 'content': content, 'tokens': response_tokens})}\n\n"
+                    )
 
             if tool_calls:
                 # If text after tool calls wasn't streamed (suppressed), push it now
@@ -531,7 +639,7 @@ async def _generate_response_task_impl(
                         llm_messages.append(
                             LLMMessage(
                                 role="user",
-                                content=f"[Tool result for {tool_name}]: {result_text}",
+                                content=f"── TOOL RESULT: {tool_name} ──\n{result_text}\n── END TOOL RESULT ──\n\n[NEXT STEP: Answer the user NOW using this result. Do NOT call the same tool again.]",
                             )
                         )
                         continue
@@ -554,7 +662,7 @@ async def _generate_response_task_impl(
                             llm_messages.append(
                                 LLMMessage(
                                     role="user",
-                                    content=f"[Tool result for {tool_name}]: {result_text}",
+                                    content=f"── TOOL RESULT: {tool_name} ──\n{result_text}\n── END TOOL RESULT ──\n\n[NEXT STEP: Answer the user NOW using available information. Do NOT retry the denied tool.]",
                                 )
                             )
                             continue
@@ -575,8 +683,70 @@ async def _generate_response_task_impl(
                     llm_messages.append(
                         LLMMessage(
                             role="user",
-                            content=f"[Tool result for {tool_name}]: {tool_result}",
+                            content=f"── TOOL RESULT: {tool_name} ──\n{tool_result}\n── END TOOL RESULT ──\n\n[NEXT STEP: Answer the user's question using this result. Do NOT call another tool unless you are certain more information is needed.]",
                         )
+                    )
+
+                # ── Pin user's original question (after 2+ tool calls) ──
+                if total_tool_calls >= 2:
+                    llm_messages.append(
+                        LLMMessage(
+                            role="system",
+                            content=f"[REMINDER] The user's original request was: \"{user_content[:300]}\". Answer IT, not intermediate tool steps.",
+                        )
+                    )
+
+                # ── Guard: break out of consecutive tool-only spiral ──
+                if _consecutive_tool_only >= 2:
+                    logger.warning(
+                        "Breaking tool-only spiral for conv=%d after %d consecutive tool-only iterations",
+                        conversation_id,
+                        _consecutive_tool_only,
+                    )
+                    # Collect tool results from context to synthesize an answer
+                    tool_results = [
+                        m.content for m in llm_messages[-4:]
+                        if hasattr(m, 'content') and 'TOOL RESULT' in (m.content or '')
+                    ]
+                    if tool_results:
+                        # Extract just the result parts
+                        import re as _re
+                        result_parts = []
+                        for r_text in tool_results[-3:]:
+                            extracted = _re.search(r"── TOOL RESULT: \w+ ──\n(.+?)\n── END TOOL RESULT", r_text, _re.DOTALL)
+                            if extracted:
+                                result_parts.append(extracted.group(1).strip()[:500])
+                        if result_parts:
+                            full_response = "Here's what I found:\n\n" + "\n\n".join(result_parts)
+                        else:
+                            full_response = "Done. Let me know if you need more detail."
+                    else:
+                        full_response = "Done. Let me know what you need next."
+                    response_tokens = estimate_tokens(full_response)
+                    buffer.push(
+                        f"data: {json.dumps({'type': 'chunk', 'content': full_response, 'tokens': response_tokens})}\n\n"
+                    )
+                    break
+
+                # ── Compact tool results to prevent context overflow ──
+                # When llm_messages exceeds 15 entries, prune old TOOL RESULT
+                # messages but keep the last 3 and all non-tool messages.
+                if len(llm_messages) > 15 and total_tool_calls >= 3:
+                    kept = []
+                    tool_result_count = 0
+                    for msg in reversed(llm_messages):
+                        content = getattr(msg, 'content', '') or ''
+                        if 'TOOL RESULT' in content:
+                            if tool_result_count >= 3:
+                                continue
+                            tool_result_count += 1
+                        kept.append(msg)
+                    kept.reverse()
+                    llm_messages = kept
+                    logger.info(
+                        "Compacted llm_messages from %d to %d (tool results capped at 3)",
+                        len(llm_messages) + (len(kept) - len(llm_messages)),
+                        len(kept),
                     )
 
                 # Continue loop — LLM will synthesize tool results
@@ -595,8 +765,13 @@ async def _generate_response_task_impl(
     except asyncio.CancelledError:
         logger.info("Generation cancelled for conversation %d", conversation_id)
         return
-    except RuntimeError:
-        fallback = "I need a local LLM to respond. Please download a model in Settings > Models."
+    except RuntimeError as e:
+        err_msg = str(e)
+        logger.error("Chat generation failed for conv %d: %s", conversation_id, err_msg)
+        if "No LLM provider available" in err_msg:
+            fallback = "Generation unavailable — no LLM provider. Ensure Ollama is running (try `ollama list` in terminal) and check that LLM_PROVIDER is set correctly."
+        else:
+            fallback = f"Generation error: {err_msg}"
         full_response = fallback
         response_tokens = estimate_tokens(fallback)
         buffer.push(f"data: {json.dumps({'type': 'chunk', 'content': fallback, 'tokens': response_tokens})}\n\n")

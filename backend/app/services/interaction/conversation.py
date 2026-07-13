@@ -20,8 +20,11 @@ from backend.app.models.interaction.conversation import Conversation, Conversati
 # Approximate tokens per character (English text ~4 chars per token)
 CHARS_PER_TOKEN = 4
 
-# Context window: max tokens to keep in history
-MAX_CONTEXT_TOKENS = 32000
+# Context window: max tokens to keep in history.
+# LLM_CONTEXT_SIZE defaults to 8192. With system prompt (~2-3k),
+# tool results, and generation budget, 14k is a safe cap.
+# The caller also applies its own model-aware limit.
+MAX_CONTEXT_TOKENS = 14000
 
 
 def estimate_tokens(text: str) -> int:

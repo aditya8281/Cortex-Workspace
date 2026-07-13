@@ -4,8 +4,11 @@
 Wraps `make lint` but focuses on type-checking output.
 """
 
+import os
 import subprocess
 import sys
+
+_REPO_ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", ".."))
 
 
 def check_types():
@@ -14,7 +17,7 @@ def check_types():
         ["make", "lint"],
         capture_output=True,
         text=True,
-        cwd="/home/adi/Desktop/Cortex-Workspace",
+        cwd=_REPO_ROOT,
     )
 
     if result.returncode == 0:

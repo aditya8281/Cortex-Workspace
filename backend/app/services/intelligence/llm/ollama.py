@@ -196,7 +196,7 @@ class OllamaProvider(LLMProvider):
             "tokens_completion": ct,
         }
 
-    async def chat_stream(self, messages: list, _tools: list, config: Any):
+    async def chat_stream(self, messages: list, tools: list, config: Any):
         model = await self._default_model()
         if isinstance(config, dict) and config.get("model"):
             model = config["model"]
