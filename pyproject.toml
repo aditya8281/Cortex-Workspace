@@ -33,11 +33,11 @@ dependencies = [
     "pyyaml>=6.0",
     "websockets>=16.0",
     "asyncpg>=0.31.0",
+    "llama-cpp-python>=0.3.0",
 ]
 
 [project.optional-dependencies]
 embeddings = ["onnxruntime>=1.18.0"]
-llm = ["llama-cpp-python>=0.3.0"]
 
 [dependency-groups]
 dev = [

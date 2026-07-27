@@ -106,8 +106,32 @@ async def lifespan(app: FastAPI):
         # Initialize LLM manager
         from backend.app.services.intelligence.llm.manager import llm_manager
 
+        # Resolve GGUF model path: configured path > auto-downloaded default
+        gguf_model_path: str | None = settings.LLM_MODEL_PATH or None
+        if not gguf_model_path and settings.LLM_PROVIDER in ("auto", "llama_cpp"):
+            try:
+                from backend.app.services.download.gguf_downloader import (
+                    download_default_gguf,
+                    get_default_gguf_path,
+                )
+
+                existing = get_default_gguf_path()
+                if existing:
+                    gguf_model_path = str(existing)
+                    logger.info("Using default GGUF model at %s", gguf_model_path)
+                else:
+                    logger.info("No GGUF model found — downloading default...")
+                    downloaded = await download_default_gguf()
+                    if downloaded:
+                        gguf_model_path = str(downloaded)
+                        logger.info("Default GGUF model downloaded to %s", gguf_model_path)
+                    else:
+                        logger.warning("Default GGUF download failed — falling back to Ollama if available")
+            except Exception as e:
+                logger.warning("GGUF auto-provisioning failed: %s — falling back", e)
+
         llm_manager.configure(
-            llama_model_path=settings.LLM_MODEL_PATH or None,
+            llama_model_path=gguf_model_path,
             ollama_url=settings.OLLAMA_BASE_URL if settings.LLM_PROVIDER in ("auto", "ollama") else None,
             n_ctx=settings.LLM_CONTEXT_SIZE,
             n_gpu_layers=settings.LLM_GPU_LAYERS,

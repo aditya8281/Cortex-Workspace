@@ -38,12 +38,12 @@ class LLMManager:
         use_mmap: bool = True,
     ) -> None:
         self._providers = []
+        self._active = None  # Reset active provider on re-configure
         # Recreate semaphore with configured concurrency
         self._semaphore = asyncio.Semaphore(concurrency)
 
-        if ollama_url:
-            self._providers.append(OllamaProvider(base_url=ollama_url))
-
+        # Priority: llama.cpp first (local inference > remote).
+        # If a local GGUF model is available, it's faster and uses no network.
         if llama_model_path:
             self._providers.append(
                 LlamaCppProvider(
@@ -58,6 +58,9 @@ class LLMManager:
                     use_mmap=use_mmap,
                 )
             )
+
+        if ollama_url:
+            self._providers.append(OllamaProvider(base_url=ollama_url))
 
     async def _get_active(self) -> LLMProvider:
         if self._active and await self._check_available(self._active):
@@ -87,7 +90,17 @@ class LLMManager:
             elif isinstance(provider, LlamaCppProvider):
                 import os
 
-                return os.path.exists(provider._model_path)
+                if not os.path.exists(provider._model_path):
+                    return False
+                # Verify llama-cpp-python is importable
+                try:
+                    import importlib
+
+                    importlib.import_module("llama_cpp")
+                    return True
+                except ImportError:
+                    logger.warning("llama-cpp-python not installed — llama.cpp unavailable")
+                    return False
         except Exception:
             return False
         return False
