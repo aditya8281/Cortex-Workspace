@@ -229,5 +229,12 @@ class WorkingMemoryService:
             "active": len([i for i in items if i.slot == "active"]),
             "buffer": len([i for i in items if i.slot == "buffer"]),
             "archive": len([i for i in items if i.slot == "archive"]),
-            "expired": len([i for i in items if i.expires_at < datetime.now(timezone.utc).replace(tzinfo=None)]),
+            "expired": len(
+                [
+                    i
+                    for i in items
+                    if i.expires_at is not None
+                    and i.expires_at.replace(tzinfo=None) < datetime.now(timezone.utc).replace(tzinfo=None)
+                ]
+            ),
         }

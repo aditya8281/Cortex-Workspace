@@ -299,8 +299,6 @@ def run_hook() -> HookResult:
     errors = list(dict.fromkeys(errors))
     warnings = list(dict.fromkeys(warnings))
 
-    total = len(errors) + len(warnings)
-
     return HookResult(
         name="Repo Health",
         passed=True,  # Health is informational, not blocking

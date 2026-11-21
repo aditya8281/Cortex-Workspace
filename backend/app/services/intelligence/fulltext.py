@@ -81,7 +81,7 @@ def _expand_query(query: str) -> str:
     """Expand a query by adding stemmed variants of each term."""
     tokens = re.findall(r"\w+", query)
     if not tokens:
-        return query
+        return ""
 
     expanded: list[str] = []
     seen: set[str] = set()
@@ -97,7 +97,6 @@ def _expand_query(query: str) -> str:
 
 
 def _build_weighted_tsquery(
-    query: str,
     config: dict[str, float],
 ) -> str:
     """Build a ts_rank_cd expression with field-specific weights.
@@ -136,7 +135,7 @@ class FullTextSearch:
         try:
             safe_snippet = _safe_snippet_length(snippet_length)
             expanded = _expand_query(query)
-            rank_expr = _build_weighted_tsquery(expanded, DEFAULT_CODE_WEIGHTS)
+            rank_expr = _build_weighted_tsquery(DEFAULT_CODE_WEIGHTS)
 
             snippet_expr = (
                 f"ts_headline('english', COALESCE(content, ''), "
@@ -231,7 +230,7 @@ class FullTextSearch:
         try:
             safe_snippet = _safe_snippet_length(snippet_length)
             expanded = _expand_query(query)
-            rank_expr = _build_weighted_tsquery(expanded, DEFAULT_DOC_WEIGHTS)
+            rank_expr = _build_weighted_tsquery(DEFAULT_DOC_WEIGHTS)
 
             snippet_expr = (
                 f"ts_headline('english', COALESCE(dc.content, ''), "

@@ -109,7 +109,6 @@ def check_states(content: str, filepath: str) -> list:
     findings = []
     has_loading = bool(STATE_PATTERNS["loading"].search(content))
     has_error = bool(STATE_PATTERNS["error"].search(content))
-    has_empty = bool(STATE_PATTERNS["empty"].search(content))
 
     # Only flag if component fetches data but doesn't handle states
     if "fetch" in content or "useQuery" in content or "useSWR" in content:

@@ -20,7 +20,7 @@ from utils import ROOT, HookResult, print_result
 def check_skill_inventory() -> list:
     """List available skills and their status."""
     findings = []
-    skills_dir = ROOT / ".agents" / "skills"
+    skills_dir = ROOT / ".claude" / "skills"
     if not skills_dir.exists():
         return ["No .claude/skills/ directory found"]
 
@@ -55,6 +55,7 @@ def check_hook_coverage() -> list:
         "ui-review", "code-quality", "contract", "architecture",
         "docs-consistency", "planning", "playwright", "completion-gate",
         "repo-health", "decision-tracking",
+        "claude-code-hooks",  # Claude Code settings.local.json hooks
     ]
 
     missing = [h for h in expected if h not in hook_dirs]

@@ -8,6 +8,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
+from backend.app.api.v1.awareness._security import validate_scan_path
 from backend.app.core.db import get_current_user, get_db
 from backend.app.models.interaction.user import User
 from backend.app.services.awareness.project_scanner import ProjectScannerService
@@ -22,6 +23,7 @@ def scan_project(
     current_user: User = Depends(get_current_user),
 ):
     """Scan a project and detect its type, frameworks, and features."""
+    validate_scan_path(project_path)
     service = ProjectScannerService(db)
     project = service.scan_project(current_user.id, project_path)
     return {

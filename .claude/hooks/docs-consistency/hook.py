@@ -52,6 +52,9 @@ def check_core_docs() -> list[str]:
 def check_links() -> list[str]:
     """Check for broken links in markdown files."""
     findings: list[str] = []
+    # Strip inline code spans before link detection to avoid false positives
+    # on regex patterns like `num_ctx[=:](\d+)` being picked up as links.
+    _RE_INLINE_CODE = re.compile(r'`[^`]+`')
     docs = list(ROOT.glob("*.md")) + list(ROOT.glob("docs/**/*.md"))
 
     for doc in docs:
@@ -62,8 +65,10 @@ def check_links() -> list[str]:
             continue
 
         rel = str(doc.relative_to(ROOT))
+        # Remove inline code spans so `[=:](\d+)` etc. don't trigger false links
+        clean = _RE_INLINE_CODE.sub("", content)
 
-        links = _RE_MARKDOWN_LINK.findall(content)
+        links = _RE_MARKDOWN_LINK.findall(clean)
         for link in links:
             if link.startswith("http") or link.startswith("#") or link.startswith("mailto:"):
                 continue

@@ -82,8 +82,8 @@ class CompletionVerifier:
 
     def verify_sync(
         self,
-        original_message: str,
         final_response: str,
+        original_message: str = "",
         llm_chat: Any = None,
     ) -> VerificationResult:
         """Synchronous verification using heuristic analysis.
@@ -186,7 +186,16 @@ class CompletionVerifier:
 
             content = response.content.strip() if hasattr(response, "content") else str(response)
 
-            result = json.loads(content)
+            try:
+                result = json.loads(content)
+            except json.JSONDecodeError:
+                logger.warning("Verifier LLM returned non-JSON: %.100s", content)
+                return VerificationResult(
+                    is_complete=False,
+                    confidence=0.3,
+                    assessment="Invalid JSON from verifier LLM",
+                    missing=["Verifier response was not parseable"],
+                )
 
             self._verification_count += 1
             self._total_confidence += result.get("confidence", 0.5)
@@ -227,15 +236,15 @@ class CompletionVerifier:
 
 async def verify_completion(
     original_message: str,
-    conversation_history: list[dict[str, str]],
     final_response: str,
+    conversation_history: list[dict[str, str]] | None = None,
     llm_chat: Any = None,
 ) -> Verdict:
     """Check whether the agent's response completes the user's request.
 
     Args:
         original_message: The user's original request.
-        conversation_history: Full history of the conversation.
+        conversation_history: Deprecated, kept for API compatibility.
         final_response: The agent's final response to evaluate.
         llm_chat: Async chat function (e.g., llm_manager.chat). If None, returns
                   a simple heuristic-based verdict.
@@ -313,9 +322,9 @@ def _heuristic_verdict(response: str) -> Verdict:
             feedback="Consider asking for more detail",
         )
 
-    # Default: assume complete if no red flags
+    # Default: conservative — assume incomplete without LLM verification
     return Verdict(
-        complete=True,
-        summary="Response appears complete",
-        feedback="",
+        complete=False,
+        summary="Unable to verify completion (no LLM available)",
+        feedback="Heuristic verification lacks confidence; treat as unverified",
     )

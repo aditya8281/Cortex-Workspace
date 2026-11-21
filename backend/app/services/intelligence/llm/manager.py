@@ -90,7 +90,8 @@ class LLMManager:
             elif isinstance(provider, LlamaCppProvider):
                 import os
 
-                if not os.path.exists(provider._model_path):
+                model_path = getattr(provider, "_model_path", None)
+                if not model_path or not os.path.exists(model_path):
                     return False
                 # Verify llama-cpp-python is importable
                 try:
@@ -101,9 +102,10 @@ class LLMManager:
                 except ImportError:
                     logger.warning("llama-cpp-python not installed — llama.cpp unavailable")
                     return False
-        except Exception:
             return False
-        return False
+        except (ConnectionError, TimeoutError, OSError) as e:
+            logger.debug("Provider %s unavailable: %s", getattr(provider, "provider_name", lambda: "?")(), e)
+            return False
 
     async def chat(
         self,

@@ -100,23 +100,51 @@ async def compact_context(
 
 
 def _fallback_compact(history: list[dict[str, str]]) -> str:
-    """Simple fallback: just note how many messages and when the oldest is."""
+    """Fallback: preserve key context without an LLM call.
+
+    Preserves the original request, key tool outcomes, and last response
+    rather than dropping everything to a bare message count.
+    """
     if not history:
         return ""
 
-    user_msgs = sum(1 for m in history if m.get("role") == "user")
-    asst_msgs = sum(1 for m in history if m.get("role") == "assistant")
-    tool_msgs = sum(1 for m in history if m.get("role") == "tool")
+    # Original user request
+    goal = ""
+    for m in history:
+        if m.get("role") == "user":
+            goal = (m.get("content") or "")[:500]
+            break
 
-    first_content = history[0].get("content", "")[:200] if history else ""
-    last_content = history[-1].get("content", "")[:200] if history else ""
+    # Collect key tool results (first + last few for context)
+    tool_outcomes: list[str] = []
+    for m in history:
+        if m.get("role") == "tool":
+            content = (m.get("content") or "")[:150]
+            tool_outcomes.append(content)
 
-    return (
-        f"GOAL: (from compaction) Original request: {first_content}\n"
-        f"DONE: {asst_msgs} assistant responses, {tool_msgs} tool calls\n"
-        f"STATE: {user_msgs} user messages, {asst_msgs} assistant messages across {len(history)} turns\n"
-        f"PENDING: Last output: {last_content}\n"
-    )
+    # Last assistant response
+    last_asst = ""
+    for m in reversed(history):
+        if m.get("role") == "assistant":
+            last_asst = (m.get("content") or "")[:500]
+            break
+
+    lines = [f"GOAL: {goal}"]
+    if tool_outcomes:
+        # Show first 3 and last 2 tool outcomes to preserve continuity
+        shown = tool_outcomes[:3]
+        if len(tool_outcomes) > 5:
+            shown.append(f"... ({len(tool_outcomes) - 5} more tool calls omitted)")
+            shown.extend(tool_outcomes[-2:])
+        elif len(tool_outcomes) > 3:
+            shown.extend(tool_outcomes[3:])
+        for t in shown:
+            lines.append(f"TOOL: {t}")
+    lines.append(f"STATE: {len(history)} turns total")
+    lines.append(f"DONE: Last response — {last_asst}")
+    lines.append("PENDING: Continue from where the last assistant response left off")
+
+    return "\n".join(lines)
 
 
 def _format_history(history: list[dict[str, str]]) -> str:

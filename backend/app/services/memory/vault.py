@@ -230,15 +230,15 @@ def unlock_vault(db: Session, user: User, vault_password: str) -> bool:
     """
     if not verify_vault_password(db, user, vault_password):
         return False
-    # Keep the transient `vault_locked` flag in the ORM object for in-process
-    # callers (tests, immediate API logic) but do not rely on persisting it
-    # across requests. We attempt a DB write but it's non-fatal if it fails.
+    # Update DB first — then cache in-memory only on success
     user.vault_locked = False
     try:
         db.add(user)
         db.commit()
     except Exception:
         db.rollback()
+        logger.error("Failed to persist vault unlock state for user %d", user.id)
+        return False
     # Cache the password in-memory for decryption operations. Stored as
     # a bytearray internally; accessors return `str` for compatibility.
     with _vault_cache_lock:
@@ -433,10 +433,13 @@ def download_vault_file(db: Session, user_id: int, file_path: str) -> bytes:
             content = decrypt_bytes(content, password)
         except Exception as e:
             logger.warning(
-                "Vault decryption failed for user %d file %s (may be unencrypted): %s",
+                "Vault decryption failed for user %d file %s: %s",
                 user_id,
                 file_path,
                 e,
+            )
+            raise HTTPException(
+                status_code=500, detail="Failed to decrypt vault file — vault may need to be unlocked again"
             )
     return content
 
@@ -784,7 +787,8 @@ def export_vault_items(db: Session, user_id: int, paths: list[str], destination_
             try:
                 content = decrypt_bytes(content, password)
             except Exception:
-                logger.warning("Failed to decrypt vault file during export: %s", path_str, exc_info=True)
+                logger.warning("Skipping export of undecryptable file: %s", path_str, exc_info=True)
+                continue
 
             dest_file = dest_path / src.name
             dest_file.parent.mkdir(parents=True, exist_ok=True)
@@ -799,7 +803,8 @@ def export_vault_items(db: Session, user_id: int, paths: list[str], destination_
                     try:
                         content = decrypt_bytes(content, password)
                     except Exception:
-                        logger.warning("Failed to decrypt vault file during export (dir): %s", item, exc_info=True)
+                        logger.warning("Skipping export of undecryptable file in dir: %s", item, exc_info=True)
+                        continue
 
                     rel_to_parent = item.relative_to(src.parent)
                     dest_file = dest_path / rel_to_parent

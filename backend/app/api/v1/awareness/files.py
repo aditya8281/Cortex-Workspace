@@ -7,6 +7,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
+from backend.app.api.v1.awareness._security import validate_scan_path
 from backend.app.core.db import get_current_user, get_db
 from backend.app.models.interaction.user import User
 from backend.app.services.awareness.file_indexer import FilesystemIndexerService
@@ -21,6 +22,7 @@ def scan_directory(
     current_user: User = Depends(get_current_user),
 ):
     """Scan a directory and index all files."""
+    validate_scan_path(directory)
     service = FilesystemIndexerService(db)
     files, stats = service.scan_directory(current_user.id, directory)
     return {
@@ -37,6 +39,7 @@ def detect_changes(
     current_user: User = Depends(get_current_user),
 ):
     """Detect file changes since last scan."""
+    validate_scan_path(directory)
     service = FilesystemIndexerService(db)
     changes = service.detect_changes(current_user.id, directory)
     return {
@@ -53,5 +56,6 @@ def get_directory_summary(
     current_user: User = Depends(get_current_user),
 ):
     """Get a summary of files in a directory."""
+    validate_scan_path(directory)
     service = FilesystemIndexerService(db)
     return service.get_directory_summary(current_user.id, directory)

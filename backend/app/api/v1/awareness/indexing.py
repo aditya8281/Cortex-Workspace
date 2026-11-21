@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
+from backend.app.api.v1.awareness._security import validate_scan_path
 from backend.app.core.db import get_current_user, get_db
 from backend.app.models.awareness.indexing_config import IndexingConfig
 from backend.app.models.interaction.user import User
@@ -88,6 +89,7 @@ async def preview_indexing(
     current_user: User = Depends(get_current_user),
 ):
     """Preview what would be indexed for a given path."""
+    validate_scan_path(repo_path, require_exists=False)
     config = db.query(IndexingConfig).filter(IndexingConfig.user_id == current_user.id).first()
     rules = IndexingRules(config)
     stats = rules.get_stats(repo_path)

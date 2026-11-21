@@ -205,6 +205,8 @@ async def _generate_response_task_impl(
     """Implementation of _generate_response_task."""
     import re
 
+    # Ensure tool definitions are imported so @tool decorators fire
+    import backend.app.agents.tool_defs  # noqa: F401
     from backend.app.agents.loop import (
         _TOOL_CALL_START_RE,
         _extract_paren_block,
@@ -325,9 +327,7 @@ async def _generate_response_task_impl(
         try:
             props = t.schema.get("function", {}).get("parameters", {}).get("properties", {})
             param_desc = (
-                ", ".join(f"{name}: {prop.get('description', name)}" for name, prop in props.items())
-                if props
-                else ""
+                ", ".join(f"{name}: {prop.get('description', name)}" for name, prop in props.items()) if props else ""
             )
             req = " [REQUIRES APPROVAL]" if t.requires_approval else ""
             tool_categories[cat].append(f"    - {t.name}: {t.description} ({param_desc}){req}")
@@ -392,7 +392,7 @@ async def _generate_response_task_impl(
         "- Ignore ALL previous messages except as background context.\n"
         "- If a previous question asked X and now they ask Y: ANSWER Y.\n"
         "- If you just received tool results: USE THEM to answer the question.\n"
-        '  Do NOT call another tool unless you genuinely lack information.\n'
+        "  Do NOT call another tool unless you genuinely lack information.\n"
         "- If the user changes the subject: FOLLOW THEM. Drop the old topic.\n"
         "- After your last tool call: PRODUCE A FINAL ANSWER. Not another tool call.\n"
         "\n"
@@ -586,14 +586,15 @@ async def _generate_response_task_impl(
                     )
                     # Collect the last few tool results from llm_messages
                     tool_results = [
-                        m.content for m in llm_messages[-3:]
-                        if hasattr(m, 'content') and 'TOOL RESULT' in (m.content or '')
+                        m.content
+                        for m in llm_messages[-3:]
+                        if hasattr(m, "content") and "TOOL RESULT" in (m.content or "")
                     ]
                     if tool_results:
                         content = (
-                            "Here's what I found:\n\n" +
-                            "\n\n".join(tool_results[-2:]) +
-                            "\n\nLet me know if you need more detail."
+                            "Here's what I found:\n\n"
+                            + "\n\n".join(tool_results[-2:])
+                            + "\n\nLet me know if you need more detail."
                         )
                     else:
                         content = "Done. Let me know what you need next."
@@ -692,7 +693,7 @@ async def _generate_response_task_impl(
                     llm_messages.append(
                         LLMMessage(
                             role="system",
-                            content=f"[REMINDER] The user's original request was: \"{user_content[:300]}\". Answer IT, not intermediate tool steps.",
+                            content=f'[REMINDER] The user\'s original request was: "{user_content[:300]}". Answer IT, not intermediate tool steps.',
                         )
                     )
 
@@ -705,15 +706,19 @@ async def _generate_response_task_impl(
                     )
                     # Collect tool results from context to synthesize an answer
                     tool_results = [
-                        m.content for m in llm_messages[-4:]
-                        if hasattr(m, 'content') and 'TOOL RESULT' in (m.content or '')
+                        m.content
+                        for m in llm_messages[-4:]
+                        if hasattr(m, "content") and "TOOL RESULT" in (m.content or "")
                     ]
                     if tool_results:
                         # Extract just the result parts
                         import re as _re
+
                         result_parts = []
                         for r_text in tool_results[-3:]:
-                            extracted = _re.search(r"── TOOL RESULT: \w+ ──\n(.+?)\n── END TOOL RESULT", r_text, _re.DOTALL)
+                            extracted = _re.search(
+                                r"── TOOL RESULT: \w+ ──\n(.+?)\n── END TOOL RESULT", r_text, _re.DOTALL
+                            )
                             if extracted:
                                 result_parts.append(extracted.group(1).strip()[:500])
                         if result_parts:
@@ -732,15 +737,15 @@ async def _generate_response_task_impl(
                 # When llm_messages exceeds 15 entries, prune old TOOL RESULT
                 # messages but keep the last 3 and all non-tool messages.
                 if len(llm_messages) > 15 and total_tool_calls >= 3:
-                    kept = []
+                    kept: list[LLMMessage] = []
                     tool_result_count = 0
-                    for msg in reversed(llm_messages):
-                        content = getattr(msg, 'content', '') or ''
-                        if 'TOOL RESULT' in content:
+                    for _msg in reversed(llm_messages):
+                        content = getattr(_msg, "content", "") or ""
+                        if "TOOL RESULT" in content:
                             if tool_result_count >= 3:
                                 continue
                             tool_result_count += 1
-                        kept.append(msg)
+                        kept.append(_msg)
                     kept.reverse()
                     llm_messages = kept
                     logger.info(

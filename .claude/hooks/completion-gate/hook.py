@@ -29,14 +29,14 @@ def check_tests() -> HookResult:
         name="Tests",
         passed=code == 0 and failed == 0,
         message=f"{passed_count} passed, {failed} failed",
-        findings=[l.strip() for l in out.splitlines() if "FAILED" in l][:5],
+        findings=[line.strip() for line in out.splitlines() if "FAILED" in line][:5],
     )
 
 
 def check_lint() -> HookResult:
     """Verify lint passes."""
     code, out, err = run_command(["uv", "run", "ruff", "check", "backend/", "tests/"])
-    errors = [l.strip() for l in out.splitlines() if "error" in l.lower()]
+    errors = [ln.strip() for ln in out.splitlines() if "error" in ln.lower()]
     return HookResult(
         name="Lint",
         passed=code == 0,
@@ -51,7 +51,7 @@ def check_types() -> HookResult:
         ["uv", "run", "mypy", "backend/", "--ignore-missing-imports",
          "--explicit-package-bases", "--implicit-optional"]
     )
-    errors = [l.strip() for l in out.splitlines() if "error" in l.lower()]
+    errors = [ln.strip() for ln in out.splitlines() if "error" in ln.lower()]
     return HookResult(
         name="Types",
         passed=code == 0,

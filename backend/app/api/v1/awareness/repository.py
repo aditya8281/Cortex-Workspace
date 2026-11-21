@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
+from backend.app.api.v1.awareness._security import validate_scan_path
 from backend.app.core.db import get_current_user, get_db
 from backend.app.models.awareness.repo_index import RepoIndex
 from backend.app.models.interaction.user import User
@@ -250,6 +251,7 @@ def scan_repository_structure(
     current_user: User = Depends(get_current_user),
 ):
     """Scan a repository and detect languages, framework, dependencies."""
+    validate_scan_path(repo_path)
     from backend.app.services.awareness.repo_scanner import RepositoryScannerService
 
     service = RepositoryScannerService(db)

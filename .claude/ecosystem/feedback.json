@@ -20,5 +20,27 @@
       "Delete dead privacy services: deletion.py, data_masking.py, encryption.py, local_processing.py",
       "Delete empty API subpackage: utility/"
     ]
+  },
+  {
+    "timestamp": "2026-07-29T16:30:00Z",
+    "command": "hook-fixes-and-ecosystem-update",
+    "outcome": "success",
+    "learnings": [
+      "fulltext.py _expand_query returns raw query on empty tokens — FTS crashes on `@` (FIXED: return '')",
+      "fulltext.py _build_weighted_tsquery had unused `query` param — ts_rank_cd uses :query placeholder, not Python param (FIXED: removed dead param)",
+      "skill-discovery/hook.py checked `.agents/skills/` instead of `.claude/skills/` (FIXED)",
+      "docs-consistency/hook.py false positive on inline code `[=:](\d+)` — strip backtick spans before link detection (FIXED)",
+      "verifier.py verify_sync had default-after-non-default params (FIXED: swapped order)",
+      "verifier.py verify_completion same pattern (FIXED: swapped order)",
+      "claude-code-hooks dir not registered in skill-discovery expected list (FIXED: added to expected)",
+      "E741 ambiguous `l` variables in completion-gate/hook.py (FIXED: renamed to ln)",
+      "Hook runner: 9/11 pass post-fix. Remaining 2 pre-existing: 60 ruff errors across project + 2 mypy type mismatches in conversations.py"
+    ],
+    "suggestions": [
+      "Address 60 pre-existing ruff errors across backend/ and tests/",
+      "Fix mypy type mismatch in conversations.py:740 (LLMMessage vs ConversationMessage)",
+      "Fix pre-existing E701/SIM102 style issues in decision-tracking/, planning/, architecture/ hooks",
+      "Enable ruff --fix --unsafe-fixes as part of make lint"
+    ]
   }
 ]}

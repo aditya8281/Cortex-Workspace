@@ -103,7 +103,7 @@ class FileWatcherV2:
 
         if self._observer:
             for subscription in self._observer.emitters:  # type: ignore[attr-defined]
-                if subscription.path == repo_path:
+                if str(subscription.watch.path) == repo_path:
                     subscription.stop()
                     break
 

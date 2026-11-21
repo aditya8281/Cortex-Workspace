@@ -1,8 +1,8 @@
 {
-  "scraped_at": "2026-07-13T07:17:58.703514+00:00",
+  "scraped_at": "2026-07-29T13:45:12.534523+00:00",
   "source": "https://ollama.com/library",
-  "total_models": 236,
-  "total_tags": 842,
+  "total_models": 234,
+  "total_tags": 838,
   "models": [
     {
       "name": "alfred",
@@ -269,14 +269,7 @@
       "name": "deepseek-v3.1",
       "tags": [
         "latest",
-        "671b",
-        "671b-cloud"
-      ]
-    },
-    {
-      "name": "deepseek-v3.2",
-      "tags": [
-        "cloud"
+        "671b"
       ]
     },
     {
@@ -302,8 +295,7 @@
       "name": "devstral-2",
       "tags": [
         "latest",
-        "123b",
-        "123b-cloud"
+        "123b"
       ]
     },
     {
@@ -441,8 +433,7 @@
     {
       "name": "gemini-3-flash-preview",
       "tags": [
-        "latest",
-        "cloud"
+        "latest"
       ]
     },
     {
@@ -470,10 +461,7 @@
         "1b",
         "4b",
         "12b",
-        "27b",
-        "4b-cloud",
-        "12b-cloud",
-        "27b-cloud"
+        "27b"
       ]
     },
     {
@@ -503,24 +491,12 @@
       ]
     },
     {
-      "name": "glm-4.7",
-      "tags": [
-        "cloud"
-      ]
-    },
-    {
       "name": "glm-4.7-flash",
       "tags": [
         "latest",
         "q4_K_M",
         "q8_0",
         "bf16"
-      ]
-    },
-    {
-      "name": "glm-5",
-      "tags": [
-        "cloud"
       ]
     },
     {
@@ -732,12 +708,33 @@
       ]
     },
     {
+      "name": "kimi-k3",
+      "tags": [
+        "cloud"
+      ]
+    },
+    {
+      "name": "laguna-s-2.1",
+      "tags": [
+        "latest",
+        "mxfp8",
+        "nvfp4",
+        "q4_K_M",
+        "q8_0",
+        "f16",
+        "mlx-bf16"
+      ]
+    },
+    {
       "name": "laguna-xs-2.1",
       "tags": [
         "latest",
+        "mxfp8",
+        "nvfp4",
         "q4_K_M",
         "q8_0",
-        "bf16"
+        "bf16",
+        "mlx-bf16"
       ]
     },
     {
@@ -1026,12 +1023,6 @@
       ]
     },
     {
-      "name": "minimax-m2.1",
-      "tags": [
-        "cloud"
-      ]
-    },
-    {
       "name": "minimax-m2.5",
       "tags": [
         "cloud"
@@ -1055,10 +1046,7 @@
         "latest",
         "3b",
         "8b",
-        "14b",
-        "3b-cloud",
-        "8b-cloud",
-        "14b-cloud"
+        "14b"
       ]
     },
     {
@@ -1557,15 +1545,13 @@
       "tags": [
         "latest",
         "30b",
-        "480b",
-        "480b-cloud"
+        "480b"
       ]
     },
     {
       "name": "qwen3-coder-next",
       "tags": [
         "latest",
-        "cloud",
         "q4_K_M",
         "q8_0"
       ]

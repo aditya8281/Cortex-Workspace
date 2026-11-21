@@ -54,7 +54,8 @@ class TestCompletionVerifier:
             final_response="I fixed the bug in auth.py by correcting the token validation logic.",
         )
         assert result.confidence >= 0.0
-        assert result.is_complete is True  # Heuristic default
+        # verify_sync uses its own confidence-based heuristic (starts at 0.8)
+        assert result.is_complete is True
 
     def test_empty_response_incomplete(self):
         verifier = CompletionVerifier()
@@ -110,7 +111,8 @@ class TestVerifyCompletionAsync:
             final_response=long_response,
             llm_chat=None,
         )
-        assert result.complete is True
+        # Conservative heuristic: incomplete without LLM verification
+        assert result.complete is False
 
     @pytest.mark.asyncio
     async def test_llm_error_returns_heuristic(self):
@@ -128,8 +130,8 @@ class TestVerifyCompletionAsync:
             final_response=long_response,
             llm_chat=broken_chat,
         )
-        # Falls back to heuristic
-        assert result.complete is True
+        # Falls back to heuristic (conservative default)
+        assert result.complete is False
 
     @pytest.mark.asyncio
     async def test_llm_parsing(self):
@@ -177,4 +179,5 @@ class TestHeuristicVerdict:
             "I've completed the task. The file has been updated with the new implementation, "
             "tests pass, and the documentation has been updated."
         )
-        assert v.complete is True
+        # Conservative default: incomplete without LLM verification
+        assert v.complete is False

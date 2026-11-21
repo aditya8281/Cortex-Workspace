@@ -15,6 +15,8 @@ Usage:
 
 from __future__ import annotations
 
+# ── Load tool definitions so @tool decorators register into ToolRegistry ──
+import backend.app.agents.tool_defs as _tool_defs  # noqa: F401
 from backend.app.agents.tools.policy import ToolPolicy, ToolRule, default_policy
 from backend.app.agents.tools.registry import Tool, ToolRegistry, get_tool_registry, tool
 from backend.app.agents.tools.schemas import generate_schema

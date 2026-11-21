@@ -106,7 +106,7 @@ def extract_backend_routes() -> list[dict]:
         # Map decorator positions to function names by finding the first `def`
         # after each decorator.
         route_entries = list(_RE_ROUTE.finditer(content))
-        for idx, match in enumerate(route_entries):
+        for _idx, match in enumerate(route_entries):
             method = match.group(1).upper()
             path = match.group(2)
             has_response = _check_has_response_model(content, match.end())
@@ -195,9 +195,7 @@ def _is_clean_frontend_path(raw: str) -> bool:
     """Check if a frontend path string is a clean API path (not template garbage)."""
     if _RE_TEMPLATE_GARBAGE.search(raw):
         return False
-    if '${' in raw:
-        return False
-    return True
+    return '${' not in raw
 
 
 # ── Main Hook ─────────────────────────────────────────────────────

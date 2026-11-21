@@ -18,9 +18,7 @@ logger = logging.getLogger(__name__)
 # Default model: Qwen2.5-1.5B-Instruct Q4_K_M — small, capable, fast on CPU
 DEFAULT_GGUF_REPO = "Qwen/Qwen2.5-1.5B-Instruct-GGUF"
 DEFAULT_GGUF_FILENAME = "qwen2.5-1.5b-instruct-q4_k_m.gguf"
-DEFAULT_GGUF_URL = (
-    f"https://huggingface.co/{DEFAULT_GGUF_REPO}/resolve/main/{DEFAULT_GGUF_FILENAME}"
-)
+DEFAULT_GGUF_URL = f"https://huggingface.co/{DEFAULT_GGUF_REPO}/resolve/main/{DEFAULT_GGUF_FILENAME}"
 # ~1.1 GB — reasonable first download
 MIN_EXPECTED_BYTES = 500 * 1024 * 1024  # 500 MB
 CHUNK_SIZE = 8 * 1024 * 1024  # 8 MB chunks
@@ -66,22 +64,25 @@ async def download_default_gguf(force: bool = False) -> Path | None:
     )
 
     try:
-        async with httpx.AsyncClient(timeout=3600.0, follow_redirects=True) as client, client.stream("GET", DEFAULT_GGUF_URL) as resp:
-                resp.raise_for_status()
-                total = int(resp.headers.get("content-length", 0))
-                downloaded = 0
-                with open(dest_path, "wb") as f:
-                    async for chunk in resp.aiter_bytes(CHUNK_SIZE):
-                        f.write(chunk)
-                        downloaded += len(chunk)
-                        if total > 0 and downloaded % (CHUNK_SIZE * 4) == 0:
-                            pct = downloaded / total * 100
-                            logger.info(
-                                "GGUF download: %.1f/%.1f MB (%d%%)",
-                                downloaded / (1024**2),
-                                total / (1024**2),
-                                int(pct),
-                            )
+        async with (
+            httpx.AsyncClient(timeout=3600.0, follow_redirects=True) as client,
+            client.stream("GET", DEFAULT_GGUF_URL) as resp,
+        ):
+            resp.raise_for_status()
+            total = int(resp.headers.get("content-length", 0))
+            downloaded = 0
+            with open(dest_path, "wb") as f:
+                async for chunk in resp.aiter_bytes(CHUNK_SIZE):
+                    f.write(chunk)
+                    downloaded += len(chunk)
+                    if total > 0 and downloaded % (CHUNK_SIZE * 4) == 0:
+                        pct = downloaded / total * 100
+                        logger.info(
+                            "GGUF download: %.1f/%.1f MB (%d%%)",
+                            downloaded / (1024**2),
+                            total / (1024**2),
+                            int(pct),
+                        )
 
         file_size = dest_path.stat().st_size
         logger.info(
@@ -112,9 +113,5 @@ def ensure_llama_cpp_available() -> bool:
 
         return True
     except ImportError:
-        logger.warning(
-            "llama-cpp-python not installed. "
-            "Run: pip install llama-cpp-python "
-            "or: uv sync"
-        )
+        logger.warning("llama-cpp-python not installed. Run: pip install llama-cpp-python or: uv sync")
         return False

@@ -28,11 +28,12 @@ class TestHeuristicVerdict:
         v = _heuristic_verdict(
             "Here's the result of the search. I found 3 files and they contain the data you requested."
         )
-        assert v.complete is True
+        # Conservative default: incomplete without LLM verification
+        assert v.complete is False
 
     def test_complete_with_fallback(self):
         v = _heuristic_verdict("Task complete. I've found the information you requested.")
-        assert v.complete is True
+        assert v.complete is False
 
 
 class TestParseVerdict:

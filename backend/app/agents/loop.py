@@ -98,7 +98,7 @@ async def _unload_model(model_name: str) -> None:
         await asyncio.wait_for(proc.wait(), timeout=5)
         mode_label = "pressure" if settings.VRAM_MANAGEMENT == "pressure" else "always"
         logger.info("VRAM cleanup (%s): stopped model %s", mode_label, full_name)
-    except (asyncio.TimeoutError, FileNotFoundError, ProcessLookupError) as exc:
+    except (asyncio.TimeoutError, FileNotFoundError, ProcessLookupError, PermissionError, OSError) as exc:
         logger.debug("VRAM cleanup skipped for %s: %s", full_name, exc)
 
 
@@ -288,10 +288,11 @@ async def agent_loop(
                     try:
                         result = await registry.execute(tool_name, **tool_args)
                         yield ToolResult(name=tool_name, result=result)
+                        result_str = result if len(result) <= 2000 else result[:1990] + "\n… [truncated]"
                         history.append(
                             {
                                 "role": "tool",
-                                "content": f"[{tool_name} returned]: {result[:2000]}",
+                                "content": f"[{tool_name} returned]: {result_str}",
                             }
                         )
                         stall_detector.record_call(tool_name, tool_args)
@@ -318,8 +319,8 @@ async def agent_loop(
 
         except Exception as exc:
             error_msg = f"LLM call failed: {exc}"
-            logger.error("LLM error at iteration %d: %s", iteration, exc)
-            yield AgentMessage(text=f"I encountered an error: {exc}")
+            logger.error("LLM error at iteration %d: %s", iteration, exc, exc_info=True)
+            yield AgentMessage(text="I encountered an error while processing your request. Please try again.")
             break
 
     # 5. Verify completion
@@ -385,7 +386,8 @@ def _coerce_args(args: dict[str, str], schema: dict) -> dict[str, Any]:
             else:
                 coerced[key] = val
         return coerced
-    except (ValueError, TypeError):
+    except (ValueError, TypeError) as e:
+        logger.debug("Failed to coerce args %s for schema %s: %s", args, schema.get("function", {}).get("name", "?"), e)
         return args
 
 

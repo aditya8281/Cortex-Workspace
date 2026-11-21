@@ -33,6 +33,8 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         self.window = window or settings.RATE_LIMIT_WINDOW_SECONDS
 
     async def dispatch(self, request: Request, call_next: Callable[[Request], Awaitable[Response]]) -> Response:
+        if not settings.RATE_LIMIT_ENABLED:
+            return await call_next(request)
         # BaseHTTPMiddleware breaks WebSocket upgrades — bypass early
         if request.scope.get("type") == "websocket":
             return await call_next(request)

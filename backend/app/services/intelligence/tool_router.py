@@ -300,10 +300,7 @@ def build_tool_choice_hint(intent: ToolIntent) -> str:
     """
     # ── Explicit negative: casual chat — NO tool calls ──────────
     if intent.tools_needed is None:
-        return (
-            "\n\nNOTE: This is casual conversation. DO NOT call any tools. "
-            "Just respond naturally.\n"
-        )
+        return "\n\nNOTE: This is casual conversation. DO NOT call any tools. Just respond naturally.\n"
 
     if not intent.tools_needed:
         return (

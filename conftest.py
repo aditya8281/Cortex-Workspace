@@ -21,6 +21,14 @@ from backend.app.models.memory.document import Document, DocumentChunk  # noqa: 
 from backend.app.models.memory.storage_registry import StorageRegistry  # noqa: F401
 from backend.app.models.privacy.auth_event import AuthEvent  # noqa: F401
 from backend.app.models.privacy.user_settings import UserModelSettings  # noqa: F401
+from backend.app.core.config import settings
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _disable_rate_limiting():
+    """Disable rate limiting during tests so they don't hit 429."""
+    settings.RATE_LIMIT_ENABLED = False
+    yield
 
 
 @compiles(JSONB, "sqlite")

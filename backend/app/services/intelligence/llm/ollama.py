@@ -64,7 +64,11 @@ class OllamaProvider(LLMProvider):
             },
         )
         resp.raise_for_status()
-        data = resp.json()
+        try:
+            data = resp.json()
+        except json.JSONDecodeError:
+            logger.error("Ollama chat response not valid JSON")
+            return "Error: invalid response from Ollama", None
         return data["message"]["content"], None
 
     async def chat_direct(
@@ -97,7 +101,17 @@ class OllamaProvider(LLMProvider):
             },
         )
         resp.raise_for_status()
-        data = resp.json()
+        try:
+            data = resp.json()
+        except json.JSONDecodeError:
+            logger.error("Ollama chat_direct response not valid JSON")
+            return {
+                "content": "Error: invalid response from Ollama",
+                "model": model,
+                "tokens_prompt": 0,
+                "tokens_completion": 0,
+                "finish_reason": "error",
+            }
         pt = data.get("prompt_eval_count", 0)
         ct = data.get("eval_count", 0)
         logger.debug(
@@ -158,7 +172,17 @@ class OllamaProvider(LLMProvider):
 
         resp = await self._client.post("/api/chat", json=body)
         resp.raise_for_status()
-        data = resp.json()
+        try:
+            data = resp.json()
+        except json.JSONDecodeError:
+            logger.error("Ollama chat_with_tools response not valid JSON")
+            return {
+                "content": "Error: invalid response from Ollama",
+                "tool_calls": None,
+                "model": model,
+                "tokens_prompt": 0,
+                "tokens_completion": 0,
+            }
 
         msg = data.get("message", {})
         content = msg.get("content", "")
@@ -225,61 +249,82 @@ class OllamaProvider(LLMProvider):
             resp.raise_for_status()
             # State: 0=normal, 1=in-tag-think-block, 2=post-tag-think
             tag_state = 0
+            # Dedup tracking for Ollama's thinking field — some versions
+            # send cumulative thinking text, some send incremental.
+            # Accumulate what we've emitted and only yield the new suffix.
+            _thinking_acc = ""
             async for line in resp.aiter_lines():
-                if line:
+                if not line:
+                    continue
+                try:
                     chunk = json.loads(line)
-                    if "message" not in chunk:
+                except json.JSONDecodeError:
+                    logger.warning("Ollama streaming: non-JSON line (%.80s)", line)
+                    continue
+                if "message" not in chunk:
+                    continue
+                msg = chunk["message"]
+
+                # ── Path A: separate "thinking" field (Ollama 0.6+ with
+                # Qwen3 / DeepSeek R1 / etc.) ────────────────────────
+                thinking_field = msg.get("thinking", "")
+                # Dedup: cumulative streams repeat the whole text so far,
+                # incremental streams only send the new chunk. Detect which
+                # by checking whether this chunk extends what we have seen.
+                if thinking_field:
+                    if len(thinking_field) > len(_thinking_acc) and thinking_field.startswith(_thinking_acc):
+                        delta = thinking_field[len(_thinking_acc) :]
+                        _thinking_acc = thinking_field
+                    elif _thinking_acc.startswith(thinking_field):
+                        delta = ""  # duplicate or partial repeat
+                    else:
+                        delta = thinking_field
+                        _thinking_acc += thinking_field
+                    if delta:
+                        yield {"type": "thinking", "text": delta}
+
+                # ── Path B:<think> tags embedded in "content"
+                # (older Ollama or models that inline thinking) ────
+                token = msg.get("content", "")
+                if not token:
+                    continue
+
+                if tag_state == 0:
+                    # Look for opening tag — it may arrive mid-token
+                    open_idx = token.find("<think>")
+                    if open_idx != -1:
+                        tag_state = 1
+                        before = token[:open_idx]
+                        after = token[open_idx + 7 :]
+                        if before:
+                            yield {"type": "content", "text": before}
+                        if after:
+                            # Could contain the end tag too — recurse logic
+                            end_idx = after.find("</think>")
+                            if end_idx != -1:
+                                yield {"type": "thinking", "text": after[:end_idx]}
+                                tag_state = 2
+                                rest = after[end_idx + 8 :]
+                                if rest:
+                                    yield {"type": "content", "text": rest}
+                            else:
+                                yield {"type": "thinking", "text": after}
                         continue
-                    msg = chunk["message"]
-
-                    # ── Path A: separate "thinking" field (Ollama 0.6+ with
-                    # Qwen3 / DeepSeek R1 / etc.) ────────────────────────
-                    thinking_field = msg.get("thinking", "")
-                    if thinking_field:
-                        yield {"type": "thinking", "text": thinking_field}
-
-                    # ── Path B:<think> tags embedded in "content"
-                    # (older Ollama or models that inline thinking) ────
-                    token = msg.get("content", "")
-                    if not token:
-                        continue
-
-                    if tag_state == 0:
-                        # Look for opening tag — it may arrive mid-token
-                        open_idx = token.find("<think>")
-                        if open_idx != -1:
-                            tag_state = 1
-                            before = token[:open_idx]
-                            after = token[open_idx + 7 :]
-                            if before:
-                                yield {"type": "content", "text": before}
-                            if after:
-                                # Could contain the end tag too — recurse logic
-                                end_idx = after.find("</think>")
-                                if end_idx != -1:
-                                    yield {"type": "thinking", "text": after[:end_idx]}
-                                    tag_state = 2
-                                    rest = after[end_idx + 8 :]
-                                    if rest:
-                                        yield {"type": "content", "text": rest}
-                                else:
-                                    yield {"type": "thinking", "text": after}
-                            continue
-                        yield {"type": "content", "text": token}
-                    elif tag_state == 1:
-                        end_idx = token.find("</think>")
-                        if end_idx != -1:
-                            before = token[:end_idx]
-                            after = token[end_idx + 8 :]
-                            if before:
-                                yield {"type": "thinking", "text": before}
-                            tag_state = 2
-                            if after:
-                                yield {"type": "content", "text": after}
-                        else:
-                            yield {"type": "thinking", "text": token}
-                    else:  # tag_state == 2 — normal content after think block
-                        yield {"type": "content", "text": token}
+                    yield {"type": "content", "text": token}
+                elif tag_state == 1:
+                    end_idx = token.find("</think>")
+                    if end_idx != -1:
+                        before = token[:end_idx]
+                        after = token[end_idx + 8 :]
+                        if before:
+                            yield {"type": "thinking", "text": before}
+                        tag_state = 2
+                        if after:
+                            yield {"type": "content", "text": after}
+                    else:
+                        yield {"type": "thinking", "text": token}
+                else:  # tag_state == 2 — normal content after think block
+                    yield {"type": "content", "text": token}
 
     def list_models(self) -> list[dict[str, Any]]:
         for attempt in range(3):
@@ -352,6 +397,11 @@ class OllamaProvider(LLMProvider):
                 if attempt == 2:
                     return False
         return False
+
+    async def close(self) -> None:
+        """Close the underlying httpx client to prevent connection leaks."""
+        if hasattr(self, "_client"):
+            await self._client.aclose()
 
     def provider_name(self) -> str:
         return "ollama"
