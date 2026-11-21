@@ -13,6 +13,17 @@ class TemporalScoring:
     ACCESS_HALF_LIFE = 7.0  # days
 
     @staticmethod
+    def _as_utc(value: datetime) -> datetime:
+        """Normalize a datetime to timezone-aware UTC.
+
+        Postgres timestamptz columns return aware datetimes, while older code
+        paths stored naive UTC. Normalizing both sides keeps arithmetic safe.
+        """
+        if value.tzinfo is None:
+            return value.replace(tzinfo=timezone.utc)
+        return value.astimezone(timezone.utc)
+
+    @staticmethod
     def recency_score(
         created_at: datetime,
         last_accessed: datetime | None = None,
@@ -28,9 +39,11 @@ class TemporalScoring:
         Returns:
             Score between 0.0 and 1.0.
         """
-        now = datetime.now(timezone.utc).replace(tzinfo=None)
+        now = datetime.now(timezone.utc)
+        created_at = TemporalScoring._as_utc(created_at)
 
         if last_accessed:
+            last_accessed = TemporalScoring._as_utc(last_accessed)
             days_since_created = max(0.0, (now - created_at).total_seconds() / 86400.0)
             days_since_access = max(0.0, (now - last_accessed).total_seconds() / 86400.0)
 

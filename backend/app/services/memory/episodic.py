@@ -28,8 +28,8 @@ class EpisodicMemoryService:
             confidence=0.5,
             recency_score=1.0,
             access_count=0,
-            created_at=datetime.now(timezone.utc).replace(tzinfo=None),
-            updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
+            created_at=datetime.now(timezone.utc),
+            updated_at=datetime.now(timezone.utc),
         )
         self.db.add(memory)
         self.db.commit()
@@ -48,7 +48,7 @@ class EpisodicMemoryService:
         )
         if memory:
             memory.access_count += 1
-            memory.last_accessed = datetime.now(timezone.utc).replace(tzinfo=None)
+            memory.last_accessed = datetime.now(timezone.utc)
             self.db.commit()
         return memory
 
@@ -88,7 +88,7 @@ class EpisodicMemoryService:
         update_data = data.model_dump(exclude_unset=True)
         for key, value in update_data.items():
             setattr(memory, key, value)
-        memory.updated_at = datetime.now(timezone.utc).replace(tzinfo=None)
+        memory.updated_at = datetime.now(timezone.utc)
         self.db.commit()
         self.db.refresh(memory)
         return memory

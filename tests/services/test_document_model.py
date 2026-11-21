@@ -25,6 +25,19 @@ def test_document_creation(db_session: Session):
     assert doc.deleted_at is None
 
 
+def test_document_type_persists_enum_values_not_names():
+    """Regression: Postgres enum type stores lowercase values.
+
+    SQLAlchemy persists enum member names by default ("MARKDOWN"), which the
+    lowercase `document_type` Postgres enum rejects. The model must use
+    values_callable so the stored value matches the migration.
+    """
+    enum_type = Document.__table__.c.doc_type.type
+    assert enum_type.enums == [member.value for member in DocumentType]
+    assert "markdown" in enum_type.enums
+    assert "MARKDOWN" not in enum_type.enums
+
+
 def test_document_chunk_creation(db_session: Session):
     doc = Document(
         path="/docs/guide.md",

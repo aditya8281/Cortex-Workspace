@@ -133,20 +133,36 @@ class EmbeddingService:
         try:
             async with httpx.AsyncClient(base_url=settings.OLLAMA_BASE_URL, timeout=30.0) as client:
                 for text in texts:
-                    resp = await client.post(
-                        "/api/embeddings",
-                        json={
-                            "model": settings.EMBEDDING_MODEL_NAME,
-                            "prompt": text,
-                        },
-                    )
-                    resp.raise_for_status()
-                    vectors.append(resp.json()["embedding"])
+                    vectors.append(await self._embed_one(client, text))
             ollama_circuit_breaker.record_success()
         except Exception:
             ollama_circuit_breaker.record_failure()
             raise
         return vectors
+
+    async def _embed_one(self, client, text: str) -> list[float]:
+        """Embed one text via Ollama.
+
+        Modern Ollama exposes POST /api/embed with an "input" field. Older
+        builds only provide POST /api/embeddings with "prompt". Try the
+        current endpoint first, fall back to the legacy one.
+        """
+        model = settings.EMBEDDING_MODEL_NAME
+
+        resp = await client.post("/api/embed", json={"model": model, "input": text})
+        if resp.status_code == 404:
+            resp = await client.post("/api/embeddings", json={"model": model, "prompt": text})
+        resp.raise_for_status()
+
+        payload = resp.json()
+        if "embeddings" in payload:
+            embeddings = payload["embeddings"]
+            if not embeddings:
+                raise RuntimeError(f"Ollama returned no embedding for model '{model}'")
+            return embeddings[0]
+        if "embedding" in payload:
+            return payload["embedding"]
+        raise RuntimeError(f"Unexpected Ollama embedding response keys: {sorted(payload)}")
 
     def _tokenize(self, text: str) -> dict[str, Any]:
         """Tokenize text for ONNX model. Raises RuntimeError if tokenizer not loaded."""

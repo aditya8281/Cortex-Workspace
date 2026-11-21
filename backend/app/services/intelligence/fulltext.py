@@ -230,7 +230,14 @@ class FullTextSearch:
         try:
             safe_snippet = _safe_snippet_length(snippet_length)
             expanded = _expand_query(query)
-            rank_expr = _build_weighted_tsquery(DEFAULT_DOC_WEIGHTS)
+            # ``filename`` lives on documents, not document_chunks — qualify
+            # both columns so the ranking expression resolves after the join.
+            rank_expr = _build_weighted_tsquery(
+                {
+                    "dc.content": DEFAULT_DOC_WEIGHTS["content"],
+                    "d.filename": DEFAULT_DOC_WEIGHTS["filename"],
+                }
+            )
 
             snippet_expr = (
                 f"ts_headline('english', COALESCE(dc.content, ''), "
@@ -239,12 +246,10 @@ class FullTextSearch:
                 f"MinWords=60, MaxFragments=3')"
             )
 
-            join_clause = ""
             filter_clause = ""
             params: dict = {"query": expanded, "limit": limit}
 
             if doc_type is not None:
-                join_clause = "JOIN documents d ON dc.document_id = d.id"
                 filter_clause = "AND d.doc_type = :doc_type"
                 params["doc_type"] = doc_type
 
@@ -253,11 +258,13 @@ class FullTextSearch:
                     dc.content,
                     dc.document_id,
                     ({rank_expr}) AS rank,
-                    {snippet_expr} AS snippet
+                    {snippet_expr} AS snippet,
+                    d.path AS file_path
                 FROM document_chunks dc
-                {join_clause}
+                JOIN documents d ON dc.document_id = d.id
                 WHERE to_tsvector('english', COALESCE(dc.content, ''))
                       @@ plainto_tsquery('english', :query)
+                  AND d.deleted_at IS NULL
                 {filter_clause}
                 ORDER BY rank DESC
                 LIMIT :limit
@@ -267,7 +274,7 @@ class FullTextSearch:
             return [
                 FullTextResult(
                     content=row[0][:500] if row[0] else "",
-                    file_path="",
+                    file_path=row[4] or "",
                     rank=float(row[2]) if row[2] else 0.0,
                     source="document",
                     document_id=row[1],

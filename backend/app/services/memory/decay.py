@@ -197,5 +197,7 @@ class ForgettingService:
         """Calculate days since a datetime."""
         if dt is None:
             return 0.0
-        delta = datetime.now(timezone.utc).replace(tzinfo=None) - dt.replace(tzinfo=None)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        delta = datetime.now(timezone.utc) - dt
         return max(0.0, delta.total_seconds() / 86400.0)

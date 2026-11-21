@@ -29,14 +29,25 @@ export async function GET(
 
   const abortController = new AbortController();
 
-  const response = await fetch(backendUrl, {
-    method: "GET",
-    headers: {
-      "Content-Type": "application/json",
-      ...headers,
-    },
-    signal: abortController.signal,
-  });
+  let response: Response;
+  try {
+    response = await fetch(backendUrl, {
+      method: "GET",
+      headers: {
+        "Content-Type": "application/json",
+        ...headers,
+      },
+      signal: abortController.signal,
+    });
+  } catch (err) {
+    // Backend unreachable (not running, wrong port, restarting) — answer with
+    // a clear gateway error instead of an unhandled route crash.
+    console.error(`SSE proxy failed to reach backend at ${backendUrl}:`, err);
+    return new Response(
+      `Backend stream unavailable at ${backendUrl}. Is the Cortex backend running?`,
+      { status: 502 },
+    );
+  }
 
   if (!response.ok) {
     return new Response(`Backend stream error: ${response.status}`, {

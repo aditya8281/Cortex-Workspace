@@ -38,6 +38,28 @@ ok()      { echo -e "${GREEN}[✓] $1${RESET}"; }
 warn()    { echo -e "${YELLOW}[!] $1${RESET}"; }
 fail()    { echo -e "${RED}[!] $1${RESET}"; }
 
+# ── Single-instance guard ───────────────────────────────────────────────
+# Two concurrent instances share one Postgres data dir and rewrite .env /
+# frontend/.env.local, which makes the running instance proxy to a dead
+# backend port. Refuse to start a second instance while one is alive.
+LOCK_FILE="$BOOTSTRAP_DIR/start.lock"
+if [ -f "$LOCK_FILE" ]; then
+    lock_pid=$(head -1 "$LOCK_FILE" 2>/dev/null || echo "")
+    if [ -n "$lock_pid" ] && kill -0 "$lock_pid" 2>/dev/null; then
+        echo -e "\n${BOLD}${RED}  CORTEX is already running (PID $lock_pid).${RESET}"
+        if [ -f "$BOOTSTRAP_DIR/ports.env" ]; then
+            # shellcheck disable=SC1091
+            . "$BOOTSTRAP_DIR/ports.env"
+            echo -e "${CYAN}  Frontend UI:    ${BOLD}http://localhost:${FRONTEND_PORT:-?}${RESET}"
+            echo -e "${CYAN}  Backend API:    ${BOLD}http://localhost:${BACKEND_PORT:-?}${RESET}"
+        fi
+        echo -e "${YELLOW}  Stop the running instance first, then retry.${RESET}\n"
+        exit 1
+    fi
+    rm -f "$LOCK_FILE"
+fi
+echo "$$" > "$LOCK_FILE"
+
 echo -e "${BOLD}${BLUE}══════════════════════════════════════${RESET}"
 echo -e "${BOLD}${CYAN}           CORTEX WORKSPACE            ${RESET}"
 echo -e "${BOLD}${BLUE}══════════════════════════════════════${RESET}"
@@ -160,20 +182,26 @@ _start_pg_native() {
         ok "Database cluster initialized."
     fi
 
-    # Stop any stale PG owning our data dir (e.g. leftover from prior run on diff port)
-    if [ -f "$CORTEX_PG_DATA/postmaster.pid" ]; then
-        local old_pid
+    # Stop a live stale PG owning our data dir, then clear any lock files
+    # left by a process that died without a clean shutdown. Both
+    # postmaster.pid and the unix-socket lock block the next start.
+    local old_pid=""
+    [ -f "$CORTEX_PG_DATA/postmaster.pid" ] && \
         old_pid=$(head -1 "$CORTEX_PG_DATA/postmaster.pid" 2>/dev/null || echo "")
-        if [ -n "$old_pid" ] && kill -0 "$old_pid" 2>/dev/null; then
-            warn "Stopping stale PostgreSQL (PID $old_pid) owning our data dir..."
-            "$PG_BIN_DIR/pg_ctl" -D "$CORTEX_PG_DATA" stop -m fast > /dev/null 2>&1 || true
-            # Wait for actual stop
-            for i in $(seq 1 10); do
-                kill -0 "$old_pid" 2>/dev/null || break
-                sleep 0.3
-            done
-            ok "Stopped."
-        fi
+    if [ -n "$old_pid" ] && kill -0 "$old_pid" 2>/dev/null; then
+        warn "Stopping stale PostgreSQL (PID $old_pid) owning our data dir..."
+        "$PG_BIN_DIR/pg_ctl" -D "$CORTEX_PG_DATA" stop -m fast > /dev/null 2>&1 || true
+        # Wait for actual stop
+        for i in $(seq 1 10); do
+            kill -0 "$old_pid" 2>/dev/null || break
+            sleep 0.3
+        done
+        ok "Stopped."
+    fi
+    if [ -z "$old_pid" ] || ! kill -0 "$old_pid" 2>/dev/null; then
+        rm -f "$CORTEX_PG_DATA/postmaster.pid"
+        rm -f "$CORTEX_PG_SOCKET"/.s.PGSQL."${CORTEX_PG_PORT}" \
+              "$CORTEX_PG_SOCKET"/.s.PGSQL."${CORTEX_PG_PORT}".lock
     fi
 
     # Check if already running on our port
@@ -559,6 +587,12 @@ ok "Backend port: $BACKEND_PORT | Frontend port: $FRONTEND_PORT"
 mkdir -p frontend
 echo "CORTEX_BACKEND_URL=http://localhost:${BACKEND_PORT}" > frontend/.env.local
 
+# Record ports for the single-instance guard message
+cat > "$BOOTSTRAP_DIR/ports.env" <<EOF
+BACKEND_PORT=${BACKEND_PORT}
+FRONTEND_PORT=${FRONTEND_PORT}
+EOF
+
 # ── Launch ─────────────────────────────────────────────────────────────
 echo -e "\n${BOLD}${GREEN}══════════════════════════════════════════════${RESET}"
 echo -e "${BOLD}${GREEN}  ✓ All services ready! Launching servers…     ${RESET}"
@@ -581,6 +615,7 @@ cleanup() {
         docker stop cortex-redis >/dev/null 2>&1 || true
     fi
     stop_postgres
+    rm -f "$LOCK_FILE" "$BOOTSTRAP_DIR/ports.env"
     echo -e "${GREEN}[✓] All services stopped. Goodbye!${RESET}"
     exit 0
 }

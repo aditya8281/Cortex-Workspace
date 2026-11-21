@@ -110,6 +110,7 @@ class OllamaSyncService:
                         family="unknown",
                         provider="ollama",
                         parameter_count=_extract_param_count(base_name),
+                        last_updated=datetime.now(timezone.utc),
                     )
                     db.add(catalog)
                     db.flush()

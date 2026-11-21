@@ -42,7 +42,16 @@ class Document(Base):
     filename: Mapped[str] = mapped_column(String(512), nullable=False)
     content_hash: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
     doc_type: Mapped[DocumentType] = mapped_column(
-        Enum(DocumentType, name="document_type", create_constraint=True),
+        Enum(
+            DocumentType,
+            name="document_type",
+            create_constraint=True,
+            # Persist enum *values* ("text"), not member names ("TEXT") —
+            # the Postgres enum type created by the baseline migration stores
+            # lowercase values. Without this, every insert fails with
+            # InvalidTextRepresentation.
+            values_callable=lambda enum_cls: [member.value for member in enum_cls],
+        ),
         nullable=False,
         index=True,
     )

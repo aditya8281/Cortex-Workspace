@@ -4,6 +4,7 @@ import pytest
 from sqlalchemy.orm import Session
 
 from backend.app.models.awareness.repo_index import CodeChunk, RepoIndex
+from backend.app.models.memory.document import Document, DocumentChunk
 from backend.app.services.intelligence.fulltext import FullTextSearch
 
 
@@ -81,3 +82,56 @@ def test_search_code_with_repo_filter(db_session: Session, fts: FullTextSearch):
 def test_search_code_graceful_on_missing_table(db_session: Session, fts: FullTextSearch):
     results = fts.search_code("test")
     assert results == []
+
+
+def _setup_document_chunks(db_session: Session):
+    doc = Document(
+        path="/test/docs/notes.txt",
+        filename="notes.txt",
+        content_hash="hash-notes",
+        doc_type="text",
+        language="en",
+    )
+    db_session.add(doc)
+    db_session.commit()
+    db_session.refresh(doc)
+
+    db_session.add(
+        DocumentChunk(
+            document_id=doc.id,
+            content="vector database indexes embeddings for retrieval",
+            chunk_index=0,
+            token_count=8,
+        )
+    )
+    db_session.commit()
+
+
+def test_search_documents_joins_documents_for_filename(db_session: Session, fts: FullTextSearch):
+    """Regression: filename lives on documents, not document_chunks.
+
+    The old query selected dc.filename, which raised UndefinedColumn on every
+    document search and silently returned zero results.
+    """
+    _setup_document_chunks(db_session)
+    results = fts.search_documents("embeddings retrieval")
+
+    is_postgres = db_session.bind is not None and db_session.bind.dialect.name == "postgresql"
+    if is_postgres:
+        assert len(results) >= 1
+        assert results[0].source == "document"
+        assert results[0].file_path == "/test/docs/notes.txt"
+    else:
+        # SQLite: to_tsvector unsupported, graceful fallback
+        assert results == []
+
+
+def test_search_documents_with_doc_type_filter(db_session: Session, fts: FullTextSearch):
+    _setup_document_chunks(db_session)
+    results = fts.search_documents("embeddings", doc_type="text")
+
+    is_postgres = db_session.bind is not None and db_session.bind.dialect.name == "postgresql"
+    if is_postgres:
+        assert len(results) >= 1
+    else:
+        assert results == []

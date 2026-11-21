@@ -123,7 +123,7 @@ class MemorySearchService:
                 .filter(
                     WorkingMemory.user_id == user_id,
                     WorkingMemory.content.ilike(f"%{query}%"),
-                    WorkingMemory.expires_at > datetime.now(timezone.utc).replace(tzinfo=None),
+                    WorkingMemory.expires_at > datetime.now(timezone.utc),
                 )
                 .all()
             )

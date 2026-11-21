@@ -643,6 +643,28 @@ class TestTemporalScoring:
         )
         assert 0.3 < score < 0.7
 
+    def test_recency_score_with_timezone_aware_timestamps(self):
+        """Regression: Postgres timestamptz columns return aware datetimes.
+
+        The old implementation compared them against a naive UTC "now" and
+        raised TypeError: can't subtract offset-naive and offset-aware datetimes.
+        """
+        now = datetime.now(timezone.utc)
+        score = TemporalScoring.recency_score(
+            created_at=now - timedelta(days=1),
+            last_accessed=now,
+        )
+        assert score > 0.8
+
+    def test_recency_score_mixes_naive_and_aware_timestamps(self):
+        naive_now = datetime.now(timezone.utc).replace(tzinfo=None)
+        aware_now = datetime.now(timezone.utc)
+        score = TemporalScoring.recency_score(
+            created_at=naive_now - timedelta(days=2),
+            last_accessed=aware_now,
+        )
+        assert score > 0.7
+
     def test_importance_weight(self):
         assert TemporalScoring.importance_weight(1.0, 1.0) == 1.0
         assert TemporalScoring.importance_weight(0.5, 0.5) == 0.25

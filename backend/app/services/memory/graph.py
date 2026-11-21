@@ -165,7 +165,7 @@ class GraphBuilder:
                     )
                     if existing:
                         existing.weight += rel.weight
-                        existing.last_seen = datetime.now(timezone.utc).replace(tzinfo=None)
+                        existing.last_seen = datetime.now(timezone.utc)
                     else:
                         edge = GraphEdge(
                             source_id=source_node.id,

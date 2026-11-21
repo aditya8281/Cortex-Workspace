@@ -17,6 +17,18 @@ MAX_ACTIVE_ITEMS = 20
 MAX_BUFFER_ITEMS = 10
 
 
+def _as_utc(value: datetime) -> datetime:
+    """Normalize a datetime to timezone-aware UTC.
+
+    SQLite has no timezone support and returns naive datetimes, while
+    Postgres timestamptz columns return aware ones. Normalizing both sides
+    keeps Python-side comparisons safe.
+    """
+    if value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc)
+
+
 class WorkingMemoryService:
     """Service for managing session-scoped working memory.
 
@@ -43,8 +55,8 @@ class WorkingMemoryService:
             content=content,
             slot=slot,
             priority=priority,
-            created_at=datetime.now(timezone.utc).replace(tzinfo=None),
-            expires_at=datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(hours=ttl_hours),
+            created_at=datetime.now(timezone.utc),
+            expires_at=datetime.now(timezone.utc) + timedelta(hours=ttl_hours),
         )
         self.db.add(memory)
         self.db.commit()
@@ -59,7 +71,7 @@ class WorkingMemoryService:
                 WorkingMemory.user_id == user_id,
                 WorkingMemory.session_id == session_id,
                 WorkingMemory.slot == "active",
-                WorkingMemory.expires_at > datetime.now(timezone.utc).replace(tzinfo=None),
+                WorkingMemory.expires_at > datetime.now(timezone.utc),
             )
             .order_by(desc(WorkingMemory.priority))
             .all()
@@ -73,7 +85,7 @@ class WorkingMemoryService:
                 WorkingMemory.user_id == user_id,
                 WorkingMemory.session_id == session_id,
                 WorkingMemory.slot == slot,
-                WorkingMemory.expires_at > datetime.now(timezone.utc).replace(tzinfo=None),
+                WorkingMemory.expires_at > datetime.now(timezone.utc),
             )
             .order_by(desc(WorkingMemory.priority))
             .all()
@@ -181,7 +193,7 @@ class WorkingMemoryService:
             .filter(
                 WorkingMemory.user_id == user_id,
                 WorkingMemory.session_id == session_id,
-                WorkingMemory.expires_at < datetime.now(timezone.utc).replace(tzinfo=None),
+                WorkingMemory.expires_at < datetime.now(timezone.utc),
             )
             .all()
         )
@@ -234,7 +246,7 @@ class WorkingMemoryService:
                     i
                     for i in items
                     if i.expires_at is not None
-                    and i.expires_at.replace(tzinfo=None) < datetime.now(timezone.utc).replace(tzinfo=None)
+                    and _as_utc(i.expires_at) < datetime.now(timezone.utc)
                 ]
             ),
         }

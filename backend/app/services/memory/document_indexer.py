@@ -338,7 +338,7 @@ class DocumentIndexer:
         self._store_chunks(doc, chunks)
         self._embed_and_upsert(doc, chunks)
 
-        doc.last_indexed_at = datetime.now(timezone.utc).replace(tzinfo=None)
+        doc.last_indexed_at = datetime.now(timezone.utc)
         self._db.commit()
         logger.info("Indexed %s (%d chunks, version=%d)", file_path, len(chunks), doc.version)
         return True
