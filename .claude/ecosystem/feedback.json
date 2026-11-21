@@ -29,7 +29,7 @@
       "fulltext.py _expand_query returns raw query on empty tokens — FTS crashes on `@` (FIXED: return '')",
       "fulltext.py _build_weighted_tsquery had unused `query` param — ts_rank_cd uses :query placeholder, not Python param (FIXED: removed dead param)",
       "skill-discovery/hook.py checked `.agents/skills/` instead of `.claude/skills/` (FIXED)",
-      "docs-consistency/hook.py false positive on inline code `[=:](\d+)` — strip backtick spans before link detection (FIXED)",
+      "docs-consistency/hook.py false positive on inline code `[=:](\\d+)` — strip backtick spans before link detection (FIXED)",
       "verifier.py verify_sync had default-after-non-default params (FIXED: swapped order)",
       "verifier.py verify_completion same pattern (FIXED: swapped order)",
       "claude-code-hooks dir not registered in skill-discovery expected list (FIXED: added to expected)",
