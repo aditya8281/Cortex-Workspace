@@ -430,8 +430,24 @@ class OllamaProvider(LLMProvider):
         return "ollama"
 
     async def _default_model(self) -> str:
+        """Return the first installed Ollama model suitable for chat (not embedding-only)."""
         models = self.list_models()
-        return models[0]["name"] if models else "llama3.2"
+        if not models:
+            return "llama3.2"
+        # Prefer models that are NOT embedding-only (i.e., don't have "embedding" capability)
+        chat_models = [m for m in models if "embedding" not in m.get("capabilities", [])]
+        if chat_models:
+            # Further prefer models with reasoning or code capabilities
+            reasoning_models = [
+                m
+                for m in chat_models
+                if "reasoning" in m.get("capabilities", []) or "code" in m.get("capabilities", [])
+            ]
+            if reasoning_models:
+                return reasoning_models[0]["name"]
+            return chat_models[0]["name"]
+        # Fallback: use first model even if embedding-only
+        return models[0]["name"]
 
     def _infer_capabilities(self, name: str) -> list[str]:
         name_lower = name.lower()

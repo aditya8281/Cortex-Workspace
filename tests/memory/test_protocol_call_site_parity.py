@@ -6,18 +6,16 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from sqlalchemy import create_engine
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import NullPool
 
-from backend.app.db.base import Base
-from backend.app.models.interaction.user import User
+from backend.app.agents.executor import ExecutorAgent
 from backend.app.agents.loop import agent_loop
 from backend.app.agents.run_manager import AgentRunManager
-from backend.app.agents.executor import ExecutorAgent
 from backend.app.api.v1.memory.search import search_with_answer
+from backend.app.db.base import Base
+from backend.app.models.interaction.user import User
 from backend.app.services.intelligence.rag_pipeline import RAGPipeline
-from backend.app.services.memory.assembly import ContextAssemblyService
-from backend.app.services.memory.protocol import ContextRequest
 from backend.app.services.memory.providers import build_default_providers
 
 
@@ -57,11 +55,9 @@ class TestAgentLoopUsesProtocol:
     """Verify agent_loop uses ContextAssemblyService for prompt assembly."""
 
     @pytest.mark.asyncio
-    async def test_agent_loop_builds_protocol_context(
-        self, provider_db
-    ):
+    async def test_agent_loop_builds_protocol_context(self, provider_db):
         """agent_loop should call ContextAssemblyService.build for purpose='agent'."""
-        from backend.app.agents.tools import get_tool_registry, default_policy
+        from backend.app.agents.tools import default_policy, get_tool_registry
 
         session, factory = provider_db
         test_user = _create_test_user(session)
@@ -81,11 +77,9 @@ class TestAgentLoopUsesProtocol:
             with patch("backend.app.agents.loop.llm_manager") as mock_llm:
                 mock_llm.resolve_model_id = AsyncMock(return_value="test-model")
                 mock_llm.resolve_context_window = AsyncMock(return_value=8192)
-                mock_llm.chat = AsyncMock(return_value=MagicMock(
-                    content="test response", model="test-model"
-                ))
+                mock_llm.chat = AsyncMock(return_value=MagicMock(content="test response", model="test-model"))
 
-                async for event in agent_loop(
+                async for _ in agent_loop(
                     message="test message",
                     conversation_id="conv-1",
                     user=test_user,
@@ -102,11 +96,9 @@ class TestAgentLoopUsesProtocol:
             assert call_args.user_id == test_user.id
 
     @pytest.mark.asyncio
-    async def test_agent_loop_receives_model_from_run_manager(
-        self, provider_db
-    ):
+    async def test_agent_loop_receives_model_from_run_manager(self, provider_db):
         """agent_loop should use the model passed from run_manager."""
-        from backend.app.agents.tools import get_tool_registry, default_policy
+        from backend.app.agents.tools import default_policy, get_tool_registry
 
         session, factory = provider_db
         test_user = _create_test_user(session)
@@ -126,11 +118,9 @@ class TestAgentLoopUsesProtocol:
             with patch("backend.app.agents.loop.llm_manager") as mock_llm:
                 mock_llm.resolve_model_id = AsyncMock(return_value="qwen3:8b")
                 mock_llm.resolve_context_window = AsyncMock(return_value=8192)
-                mock_llm.chat = AsyncMock(return_value=MagicMock(
-                    content="test", model="qwen3:8b"
-                ))
+                mock_llm.chat = AsyncMock(return_value=MagicMock(content="test", model="qwen3:8b"))
 
-                async for event in agent_loop(
+                async for _ in agent_loop(
                     message="test",
                     conversation_id="conv-1",
                     user=test_user,
@@ -148,9 +138,7 @@ class TestRunManagerPassesModel:
     """Verify run_manager passes agent's model_id to agent_loop."""
 
     @pytest.mark.asyncio
-    async def test_run_manager_passes_model_id(
-        self, provider_db
-    ):
+    async def test_run_manager_passes_model_id(self, provider_db):
         """run_manager should pass agent.model_id to agent_loop."""
         from backend.app.models.cognition.agent import Agent
 
@@ -262,9 +250,7 @@ class TestMemorySearchAnswerUsesProtocol:
     """Verify search_with_answer uses ContextAssemblyService."""
 
     @pytest.mark.asyncio
-    async def test_search_with_answer_uses_protocol(
-        self, provider_db
-    ):
+    async def test_search_with_answer_uses_protocol(self, provider_db):
         """search_with_answer should build protocol context with code context."""
         from backend.app.api.v1.memory.search import SearchAnswerRequest
 
@@ -320,13 +306,11 @@ class TestRAGPipelineBuildMessagesRemoved:
 
     def test_build_messages_removed_or_refactored(self):
         """RAGPipeline.build_messages should have no callers and be removed."""
-        from backend.app.services.intelligence.rag_pipeline import RAGPipeline
         import inspect
 
         has_method = hasattr(RAGPipeline, "build_messages")
         if has_method:
-            source = inspect.getsource(RAGPipeline.build_messages)
-            pass
+            _ = inspect.getsource(RAGPipeline.build_messages)
 
 
 class TestProtocolProviderSelection:

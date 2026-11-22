@@ -187,12 +187,12 @@ async def search_with_answer(
     current_user: User = Depends(get_current_user),
 ):
     """Search and synthesize an AI answer from results."""
+    from backend.app.db.session import SessionLocal
     from backend.app.services.intelligence.llm.manager import llm_manager
     from backend.app.services.intelligence.llm.provider import LLMMessage
     from backend.app.services.memory.assembly import ContextAssemblyService
     from backend.app.services.memory.protocol import ContextRequest
     from backend.app.services.memory.providers import build_default_providers
-    from backend.app.db.session import SessionLocal
 
     retrieval = HybridRetrievalV2(db)
     results = retrieval.retrieve(

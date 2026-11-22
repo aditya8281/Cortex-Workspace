@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from backend.app.core.db import get_current_user, get_db
+from backend.app.db.session import SessionLocal
 from backend.app.models.interaction.user import User
 from backend.app.models.memory.user_preference import UserPreference
 from backend.app.schemas.memory.context import (
@@ -19,7 +19,6 @@ from backend.app.schemas.memory.context import (
 from backend.app.services.memory.assembly import ContextAssemblyService
 from backend.app.services.memory.protocol import ContextRequest
 from backend.app.services.memory.providers import build_default_providers
-from backend.app.db.session import SessionLocal
 
 router = APIRouter(prefix="/context", tags=["memory-context"])
 
@@ -44,8 +43,11 @@ async def preview_context(
         # Try to resolve actual model info
         try:
             from backend.app.services.intelligence.llm.manager import llm_manager
-            resolved_model = await llm_manager.resolve_model_id(None)
-            model_context_window = await llm_manager.resolve_context_window(resolved_model, db=db)
+
+            resolved = await llm_manager.resolve_model_id(None)
+            if resolved:
+                resolved_model = resolved
+                model_context_window = await llm_manager.resolve_context_window(resolved_model, db=db)
         except Exception:
             pass  # Use defaults
 

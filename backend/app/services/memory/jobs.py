@@ -57,13 +57,15 @@ async def run_memory_consolidation(
         else:
             # Only users with active long-term memories or preferences
             memory_user_ids = {
-                uid for (uid,) in db.query(LongTermMemory.user_id)
+                uid
+                for (uid,) in db.query(LongTermMemory.user_id)
                 .filter(LongTermMemory.is_active.is_(True))
                 .distinct()
                 .all()
             }
             pref_user_ids = {
-                uid for (uid,) in db.query(UserPreference.user_id)
+                uid
+                for (uid,) in db.query(UserPreference.user_id)
                 .filter(UserPreference.is_active.is_(True))
                 .distinct()
                 .all()

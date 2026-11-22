@@ -148,8 +148,6 @@ def delete_memory(
     return {"status": "deleted"}
 
 
-
-
 class ScanRepoPayload(BaseModel):
     repo_path: str = Field(min_length=1, max_length=2048)
 

@@ -201,7 +201,6 @@ class MemoryManager:
         logger.info("Updated memory entry %d", entry_id)
         return entry
 
-    
     def delete(self, entry_id: int) -> bool:
         """Delete a knowledge entry and its vector embedding."""
         entry = self.get(entry_id)

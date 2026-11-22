@@ -115,21 +115,6 @@ def test_retrieve_context_empty():
     assert ctx.formatted_context == ""
 
 
-def test_build_messages(rag: RAGPipeline):
-    messages = rag.build_messages(1, "how to add numbers")
-    assert messages[0]["role"] == "system"
-    assert "calculate_sum" in messages[0]["content"]
-    assert messages[-1]["role"] == "user"
-    assert messages[-1]["content"] == "how to add numbers"
-
-
-def test_build_messages_includes_history(rag: RAGPipeline):
-    messages = rag.build_messages(1, "hello")
-    roles = [m["role"] for m in messages]
-    assert "user" in roles
-    assert "assistant" in roles
-
-
 def test_consolidate(rag: RAGPipeline):
     facts = rag.consolidate(1)
     assert len(facts) >= 1

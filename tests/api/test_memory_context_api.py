@@ -8,11 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
-from backend.app.main import app
-from backend.app.models.interaction.user import User
 from backend.app.models.memory.user_preference import UserPreference
-from backend.app.services.memory.assembly import ContextAssemblyService
-from backend.app.services.memory.protocol import ContextRequest
 
 
 class TestContextPreviewEndpoint:
@@ -160,11 +156,15 @@ class TestPreferencesEndpoints:
         assert data["is_active"] is True
 
         # Verify in DB
-        pref = db_session.query(UserPreference).filter(
-            UserPreference.user_id == mock_auth.id,
-            UserPreference.kind == "style",
-            UserPreference.key == "explanation_depth",
-        ).first()
+        pref = (
+            db_session.query(UserPreference)
+            .filter(
+                UserPreference.user_id == mock_auth.id,
+                UserPreference.kind == "style",
+                UserPreference.key == "explanation_depth",
+            )
+            .first()
+        )
         assert pref is not None
         assert pref.confidence == 1.0
         assert pref.source == "explicit"
@@ -197,12 +197,16 @@ class TestPreferencesEndpoints:
         assert data["source"] == "explicit"
 
         # Verify only one active preference exists
-        active = db_session.query(UserPreference).filter(
-            UserPreference.user_id == mock_auth.id,
-            UserPreference.kind == "style",
-            UserPreference.key == "explanation_depth",
-            UserPreference.is_active.is_(True),
-        ).all()
+        active = (
+            db_session.query(UserPreference)
+            .filter(
+                UserPreference.user_id == mock_auth.id,
+                UserPreference.kind == "style",
+                UserPreference.key == "explanation_depth",
+                UserPreference.is_active.is_(True),
+            )
+            .all()
+        )
         assert len(active) == 1
 
     def test_upsert_preference_validates_kind(self, client: TestClient, mock_auth):
@@ -316,7 +320,8 @@ class TestRouteOrdering:
         """The preview route should be registered before any parameterized routes."""
         # This is ensured by including context_router first in router.py
         from backend.app.api.v1.memory.router import router
-        routes = [r.path for r in router.routes if hasattr(r, 'path')]
+
+        routes = [r.path for r in router.routes if hasattr(r, "path")]
         # /context/preview should come before /context/{id} if it existed
         preview_routes = [r for r in routes if "preview" in r]
         assert len(preview_routes) > 0

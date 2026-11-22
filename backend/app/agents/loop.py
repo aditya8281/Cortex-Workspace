@@ -45,12 +45,12 @@ from backend.app.agents.stall import StallDetector
 from backend.app.agents.tools.policy import ToolPolicy
 from backend.app.agents.tools.registry import ToolRegistry
 from backend.app.agents.verifier import verify_completion
+from backend.app.db.session import SessionLocal
 from backend.app.services.intelligence.llm.manager import llm_manager
 from backend.app.services.intelligence.llm.provider import LLMMessage
 from backend.app.services.memory.assembly import ContextAssemblyService
 from backend.app.services.memory.protocol import ContextRequest
 from backend.app.services.memory.providers import build_default_providers
-from backend.app.db.session import SessionLocal
 
 logger = logging.getLogger(__name__)
 

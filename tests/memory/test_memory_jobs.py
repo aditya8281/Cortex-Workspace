@@ -10,8 +10,8 @@ import pytest
 from sqlalchemy.orm import Session
 
 from backend.app.services.memory.jobs import (
-    _CONSOLIDATION_INTERVAL_SECONDS,
     _CONSOLIDATION_BATCH_SIZE,
+    _CONSOLIDATION_INTERVAL_SECONDS,
     background_jobs_enabled,
     cancel_memory_consolidation_tasks,
     run_memory_consolidation,
@@ -44,7 +44,6 @@ class TestRunMemoryConsolidation:
     @pytest.mark.asyncio
     async def test_runs_in_fresh_session(self, db_session: Session):
         """Should use a fresh database session."""
-        from backend.app.db.session import SessionLocal
 
         with patch("backend.app.services.memory.jobs.SessionLocal") as mock_session_local:
             mock_session_local.return_value = db_session
@@ -70,7 +69,6 @@ class TestRunMemoryConsolidation:
     async def test_processes_users_with_memories(self, db_session: Session):
         """Should process users who have active memories or preferences."""
         from backend.app.models.memory.long_term_memory import LongTermMemory
-        from backend.app.models.memory.user_preference import UserPreference
 
         with patch("backend.app.services.memory.jobs.SessionLocal") as mock_session_local:
             mock_session_local.return_value = db_session
@@ -207,8 +205,12 @@ class TestJobIntegration:
                 mock_consolidator_class.return_value = mock_consolidator
 
                 # Create memories for user 1 and user 2
-                ltm1 = LongTermMemory(user_id=1, category="fact", title="User1 fact", content="content", confidence=0.8, is_active=True)
-                ltm2 = LongTermMemory(user_id=2, category="fact", title="User2 fact", content="content", confidence=0.8, is_active=True)
+                ltm1 = LongTermMemory(
+                    user_id=1, category="fact", title="User1 fact", content="content", confidence=0.8, is_active=True
+                )
+                ltm2 = LongTermMemory(
+                    user_id=2, category="fact", title="User2 fact", content="content", confidence=0.8, is_active=True
+                )
                 db_session.add_all([ltm1, ltm2])
                 db_session.commit()
 
@@ -233,9 +235,15 @@ class TestJobIntegration:
                 mock_consolidator_class.return_value = mock_consolidator
 
                 # Create memories for multiple users
-                ltm1 = LongTermMemory(user_id=1, category="fact", title="User1 fact", content="content", confidence=0.8, is_active=True)
-                ltm2 = LongTermMemory(user_id=2, category="fact", title="User2 fact", content="content", confidence=0.8, is_active=True)
-                pref = UserPreference(user_id=3, kind="style", key="depth", value="concise", confidence=0.9, source="test", is_active=True)
+                ltm1 = LongTermMemory(
+                    user_id=1, category="fact", title="User1 fact", content="content", confidence=0.8, is_active=True
+                )
+                ltm2 = LongTermMemory(
+                    user_id=2, category="fact", title="User2 fact", content="content", confidence=0.8, is_active=True
+                )
+                pref = UserPreference(
+                    user_id=3, kind="style", key="depth", value="concise", confidence=0.9, source="test", is_active=True
+                )
                 db_session.add_all([ltm1, ltm2, pref])
                 db_session.commit()
 
@@ -260,8 +268,12 @@ class TestJobIntegration:
                 mock_consolidator.consolidate_user.return_value = mock_report
                 mock_consolidator_class.return_value = mock_consolidator
 
-                ltm1 = LongTermMemory(user_id=1, category="fact", title="User1 fact", content="content", confidence=0.8, is_active=True)
-                ltm2 = LongTermMemory(user_id=2, category="fact", title="User2 fact", content="content", confidence=0.8, is_active=True)
+                ltm1 = LongTermMemory(
+                    user_id=1, category="fact", title="User1 fact", content="content", confidence=0.8, is_active=True
+                )
+                ltm2 = LongTermMemory(
+                    user_id=2, category="fact", title="User2 fact", content="content", confidence=0.8, is_active=True
+                )
                 db_session.add_all([ltm1, ltm2])
                 db_session.commit()
 
@@ -284,8 +296,12 @@ class TestJobIntegration:
                 mock_consolidator.consolidate_user.side_effect = [Exception("DB error"), MagicMock(memories_decayed=0)]
                 mock_consolidator_class.return_value = mock_consolidator
 
-                ltm1 = LongTermMemory(user_id=1, category="fact", title="User1 fact", content="content", confidence=0.8, is_active=True)
-                ltm2 = LongTermMemory(user_id=2, category="fact", title="User2 fact", content="content", confidence=0.8, is_active=True)
+                ltm1 = LongTermMemory(
+                    user_id=1, category="fact", title="User1 fact", content="content", confidence=0.8, is_active=True
+                )
+                ltm2 = LongTermMemory(
+                    user_id=2, category="fact", title="User2 fact", content="content", confidence=0.8, is_active=True
+                )
                 db_session.add_all([ltm1, ltm2])
                 db_session.commit()
 
