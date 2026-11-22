@@ -49,6 +49,8 @@ PostgreSQL 16 with SQLAlchemy 2.0 + Alembic migrations.
 | `working_memories` | `v10300000003` | Working memory (session_id, content, slot [active/buffer/archive], priority, expires_at) |
 | `memory_nodes` | `v10300000004` | Memory graph nodes (memory_type, memory_id, label, embedding_id) — polymorphic link |
 | `memory_edges` | `v10300000005` | Memory graph edges (source_id, target_id, edge_type, weight) — bidirectional |
+| `conversation_summaries` | `bc7bd8c1b17b` | Cross-chat recall: indexed conversation blocks (title, summary, topics JSONB, embedding_id, message range) |
+| `user_preferences` | `bc7bd8c1b17b` | Learned + explicit preferences (kind, key, value, confidence, source, active flag) |
 | `workflows` | `v10300000006` | Workflow definitions (name, description, steps JSON, status, user_id) |
 | `tool_executions` | `v10300000006` | Tool execution history (tool_name, input/output JSON, status, user_id) |
 | `agent_run_events` | `v10300000006` | Agent run event log (event_type, payload JSON, agent_run_id FK) |

@@ -26,6 +26,16 @@ Registered at `/api/v1/auth/*` (no domain prefix).
 
 All routes under `/api/v1/memory/*`.
 
+### Memory Context Protocol
+
+| Route | Method | Purpose |
+|-------|--------|---------|
+| `/api/v1/memory/context/preview` | GET | Preview assembled context for a query (debugging) |
+| `/api/v1/memory/context/preferences` | GET | List user's active learned preferences |
+| `/api/v1/memory/context/preferences` | PUT | Create/explicit upsert preference (source=explicit, confidence=1.0) |
+| `/api/v1/memory/context/preferences/{id}` | PATCH | Update preference (value, confidence, is_active) |
+| `/api/v1/memory/context/preferences/{id}` | DELETE | Deactivate preference (soft delete) |
+
 ### Knowledge
 
 | Route | Method | Purpose |
@@ -39,7 +49,7 @@ All routes under `/api/v1/memory/*`.
 | Route | Method | Purpose |
 |-------|--------|---------|
 | `/api/v1/memory/search` | GET/POST | Unified search |
-| `/api/v1/memory/search/answer` | POST | AI-powered answer generation |
+| `/api/v1/memory/search/answer` | POST | AI-powered answer generation (uses MCP) |
 
 ### Long-Term Memory
 
