@@ -6,7 +6,9 @@ from __future__ import annotations
 
 import asyncio
 import sys
+from collections.abc import Coroutine
 from pathlib import Path
+from typing import Any
 
 # Ensure project root is on sys.path when running this file directly.
 _ROOT = Path(__file__).resolve().parents[2]
@@ -34,10 +36,59 @@ from backend.app.core.middleware import RequestLoggingMiddleware
 from backend.app.core.rate_limit import setup_rate_limiting
 from backend.app.core.system_paths import ensure_system_dirs
 from backend.app.db.bootstrap import bootstrap_database
+from backend.app.services.memory.conversation_index import (
+    background_jobs_enabled,
+    cancel_conversation_index_tasks,
+    run_conversation_index_backfill,
+)
+from backend.app.services.memory.extraction import cancel_memory_extraction_tasks
+from backend.app.services.memory.jobs import (
+    cancel_memory_consolidation_tasks,
+    start_memory_consolidation_job,
+)
 
 setup_logging()
 
 logger = get_logger(__name__)
+
+CONVERSATION_INDEX_INTERVAL_SECONDS = 300
+CONVERSATION_INDEX_BATCH_SIZE = 100
+_background_tasks: set[asyncio.Task[Any]] = set()
+
+
+def _background_task_done(task: asyncio.Task[Any]) -> None:
+    _background_tasks.discard(task)
+    if task.cancelled():
+        return
+    error = task.exception()
+    if error is not None:
+        logger.error(
+            "Background task failed: %s",
+            error,
+            exc_info=(type(error), error, error.__traceback__),
+        )
+
+
+def _start_background_task(coroutine: Coroutine[Any, Any, Any]) -> asyncio.Task[Any]:
+    task = asyncio.create_task(coroutine)
+    _background_tasks.add(task)
+    task.add_done_callback(_background_task_done)
+    return task
+
+
+async def _cancel_background_tasks() -> None:
+    tasks = list(_background_tasks)
+    for task in tasks:
+        task.cancel()
+    if tasks:
+        await asyncio.gather(*tasks, return_exceptions=True)
+    _background_tasks.clear()
+
+
+async def _conversation_index_backfill_loop() -> None:
+    while True:
+        await run_conversation_index_backfill(limit=CONVERSATION_INDEX_BATCH_SIZE)
+        await asyncio.sleep(CONVERSATION_INDEX_INTERVAL_SECONDS)
 
 
 class RequestSizeLimitMiddleware(BaseHTTPMiddleware):
@@ -194,7 +245,7 @@ async def lifespan(app: FastAPI):
             try:
                 from backend.app.services.intelligence.library_scraper import scrape_library_background
 
-                asyncio.create_task(scrape_library_background())
+                _start_background_task(scrape_library_background())
                 logger.info("Library scrape started in background")
             except Exception as e:
                 logger.warning("Failed to start library scrape: %s", e)
@@ -257,8 +308,16 @@ async def lifespan(app: FastAPI):
                     except Exception as e:
                         logger.warning("Periodic Ollama sync failed: %s", e)
 
-            asyncio.create_task(_periodic_ollama_sync())
+            _start_background_task(_periodic_ollama_sync())
             logger.info("Periodic Ollama model sync started (60s interval)")
+
+        if background_jobs_enabled():
+            _start_background_task(_conversation_index_backfill_loop())
+            logger.info(
+                "Conversation indexing backfill started (%ss interval)",
+                CONVERSATION_INDEX_INTERVAL_SECONDS,
+            )
+            start_memory_consolidation_job()
 
         yield
 
@@ -271,6 +330,26 @@ async def lifespan(app: FastAPI):
         print(f"\n\nLIFESPAN CRASH: {e}\n{tb}\n", file=sys.stderr)
         sys.stderr.flush()
         raise
+
+    try:
+        await _cancel_background_tasks()
+    except Exception:
+        logger.debug("Background task shutdown skipped", exc_info=True)
+
+    try:
+        await cancel_conversation_index_tasks()
+    except Exception:
+        logger.debug("Conversation indexing task shutdown skipped", exc_info=True)
+
+    try:
+        await cancel_memory_extraction_tasks()
+    except Exception:
+        logger.debug("Memory extraction task shutdown skipped", exc_info=True)
+
+    try:
+        await cancel_memory_consolidation_tasks()
+    except Exception:
+        logger.debug("Memory consolidation task shutdown skipped", exc_info=True)
 
     # Stop event bus
     try:
