@@ -137,7 +137,7 @@ class Settings(BaseSettings):
             return "http://localhost:11434"
         return v
 
-    LLM_CONTEXT_SIZE: int = 8192  # Increased from 4096 for longer chat context
+    LLM_CONTEXT_SIZE: int = 16384  # Increased from 4096 for longer chat context
     LLM_GPU_LAYERS: int = 0  # GPU offloading for llama.cpp (0 = CPU only)
     LLM_THREADS: int = 8  # CPU threads for llama.cpp (Ryzen 7840HS = 16 cores, use 8)
     LLM_BATCH_SIZE: int = 2048  # Prompt processing batch size (default 512, 2048 = faster)
@@ -181,6 +181,14 @@ class Settings(BaseSettings):
 
     # ── Chat / Tool Configuration ────────────────────────────────────
     CHAT_MAX_TOOL_ITERATIONS: int = Field(default=8, description="Max tool-calling iterations per chat turn")
+    CHAT_TOOL_RESULT_MAX_TOKENS: int = Field(
+        default=500,
+        description="Maximum tokens in one tool-result message sent to the LLM",
+    )
+    CHAT_TOOL_ITERATION_RESERVE_TOKENS: int = Field(
+        default=600,
+        description="Context tokens reserved for each possible tool iteration",
+    )
     CHAT_APPROVAL_TIMEOUT: float = Field(
         default=120.0, description="Seconds to wait for user tool approval before denying"
     )
@@ -328,30 +336,30 @@ class Settings(BaseSettings):
         "Goal: make them feel known, not stalked.\n"
     )
 
-    # Template for memory extraction after each conversation.
-    # {conversation} is replaced with the conversation text.
-    # {existing_memories} is replaced with current memories (to avoid duplicates).
-    # CRITICAL: Extract things that are ROASTABLE, MEMORABLE, PERSONAL — not clinical facts.
+    # Strict internal prompt for memory extraction after each reply.
+    # {conversation} is replaced with only the bounded conversation transcript.
     CORTEX_EXTRACTION_PROMPT: str = (
-        "Extract facts the USER explicitly stated in this conversation.\n\n"
-        "RULES:\n"
-        "- Only extract what the user actually said. Never infer or fabricate.\n"
-        "- If nothing personal was revealed, return: []\n"
-        "- Each memory needs a direct quote or close paraphrase.\n\n"
-        "EXTRACT:\n"
-        "- Identity: name, role, profession, projects\n"
-        "- Preferences: tools, workflows, likes/dislikes\n"
-        "- Corrections: things they corrected you on\n"
-        "- Strong opinions: hates, favorites, habits\n\n"
-        "SKIP:\n"
-        "- Generic questions, technical debugging without personal context\n\n"
-        "Existing memories (avoid dupes):\n"
-        "{existing_memories}\n\n"
-        "Format per memory:\n"
+        "Extract durable user facts, preferences, corrections, patterns, personality traits, "
+        "and events that the USER explicitly stated in this conversation.\n\n"
+        "Return ONLY a raw JSON array. Do not wrap it in markdown and do not add explanations. "
+        "Every object must contain exactly these fields:\n"
         "- category: preference | pattern | correction | fact | context | personality\n"
-        "- title: max 50 chars describing what the user said\n"
-        "- content: max 200 chars with direct quote or close paraphrase\n\n"
-        "Return JSON array. When in doubt, EXCLUDE. Missing a memory beats fabricating one.\n\n"
+        "- kind: style | expertise | project | topic | constraint | fact | event\n"
+        "- title: non-empty string, at most 50 characters\n"
+        "- content: non-empty string, at most 200 characters, grounded in user messages\n"
+        "- confidence: number from 0 to 1 inclusive\n\n"
+        "Use only these category-kind pairs: "
+        "preference: style, expertise, project, topic, constraint; "
+        "fact: fact, event; "
+        "correction: fact; "
+        "pattern: fact; "
+        "personality: fact; "
+        "context: fact, event. "
+        "Facts describe stable user attributes or context. "
+        "Preferences describe desired style, expertise, project, topic, or constraint. "
+        "Events describe specific decisions, commitments, milestones, or occurrences.\n\n"
+        "Only extract what a user message states. Never infer or fabricate. "
+        "If nothing durable was revealed, return [].\n\n"
         "Conversation:\n{conversation}"
     )
 

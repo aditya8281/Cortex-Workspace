@@ -2,12 +2,15 @@ from __future__ import annotations
 
 import logging
 import time
+from datetime import datetime, timezone
 from typing import TYPE_CHECKING
 
-from sqlalchemy import func
 from sqlalchemy.orm import Session
 
+from backend.app.core.vector_db import VectorDB, get_vector_db
 from backend.app.models.memory.long_term_memory import LongTermMemory
+from backend.app.services.intelligence.embedding_service import EmbeddingService, get_embedding_service
+from backend.app.services.memory.retrieval import MEMORY_COLLECTION, memory_point_id
 
 if TYPE_CHECKING:
     from backend.app.services.storage.user_workspace import UserWorkspace
@@ -15,6 +18,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 CATEGORIES = ("preference", "pattern", "correction", "fact", "context", "personality")
+USAGE_REINFORCEMENT_INCREMENT = 0.005
 
 
 class LongTermMemoryService:
@@ -24,9 +28,17 @@ class LongTermMemoryService:
     Filesystem is the durable backup; DB enables SQL search/query.
     """
 
-    def __init__(self, db: Session, workspace: UserWorkspace | None = None):
+    def __init__(
+        self,
+        db: Session,
+        workspace: UserWorkspace | None = None,
+        embedding_service: EmbeddingService | None = None,
+        vector_db: VectorDB | None = None,
+    ):
         self.db = db
         self._ws = workspace
+        self._embedding_service = embedding_service
+        self._vector_db = vector_db
 
     # ── Helpers ───────────────────────────────────────────────────────
 
@@ -77,6 +89,7 @@ class LongTermMemoryService:
         self.db.add(memory)
         self.db.commit()
         self.db.refresh(memory)
+        self._index_embedding(memory)
 
         # Dual-write to filesystem
         if self._ws:
@@ -98,50 +111,137 @@ class LongTermMemoryService:
 
         return memory
 
-    def reinforce(self, memory_id: int, amount: float = 0.1) -> LongTermMemory | None:
-        memory = self.db.get(LongTermMemory, memory_id)
-        if memory:
-            memory.confidence = min(1.0, memory.confidence + amount)
-            memory.access_count += 1
-            memory.last_accessed_at = func.now()
-            self.db.commit()
+    def update(
+        self,
+        user_id: int,
+        memory_id: int,
+        *,
+        category: str | None = None,
+        title: str | None = None,
+        content: str | None = None,
+        confidence: float | None = None,
+        source: str | None = None,
+        source_id: int | None = None,
+        tags: list | None = None,
+    ) -> LongTermMemory | None:
+        """Update one user-owned memory and refresh its vector representation."""
+        if category is not None and category not in CATEGORIES:
+            raise ValueError(f"Invalid category: {category}. Must be one of {CATEGORIES}")
 
-            # Dual-write: reinforce in filesystem too
-            if self._ws:
-                try:
-                    fs_id = self._filesystem_id(memory_id)
-                    self._ws.memory.reinforce_memory(fs_id, amount)
-                except Exception as exc:
-                    logger.debug("Filesystem memory reinforce failed: %s", exc)
+        memory = (
+            self.db.query(LongTermMemory)
+            .filter(
+                LongTermMemory.id == memory_id,
+                LongTermMemory.user_id == user_id,
+            )
+            .first()
+        )
+        if memory is None:
+            return None
+
+        if category is not None:
+            memory.category = category
+        if title is not None:
+            memory.title = title
+        if content is not None:
+            memory.content = content
+        if confidence is not None:
+            memory.confidence = max(0.0, min(1.0, confidence))
+        if source is not None:
+            memory.source = source
+        if source_id is not None:
+            memory.source_id = source_id
+        if tags is not None:
+            memory.tags = tags
+
+        memory.embedding_id = None
+        self.db.commit()
+        self.db.refresh(memory)
+        self._index_embedding(memory)
+        return memory
+
+    def _index_embedding(self, memory: LongTermMemory) -> bool:
+        """Embed and upsert one long-term memory without rolling back its DB row."""
+        try:
+            embedding_service = self._embedding_service or get_embedding_service()
+            vector_db = self._vector_db or get_vector_db()
+            vector = embedding_service.embed_strict(f"{memory.title}\n{memory.content}")
+            point_id = memory_point_id(memory.id)
+            payload = {
+                "user_id": memory.user_id,
+                "memory_id": memory.id,
+                "category": memory.category,
+                "confidence": memory.confidence,
+                "created_at": memory.created_at.isoformat() if memory.created_at else None,
+            }
+            succeeded = vector_db.upsert(
+                MEMORY_COLLECTION,
+                [{"id": point_id, "vector": vector, "payload": payload}],
+            )
+        except Exception as exc:
+            logger.warning("Memory %d embedding failed: %s", memory.id, exc)
+            return False
+
+        if succeeded is not True:
+            logger.warning("Qdrant did not confirm memory %d embedding", memory.id)
+            return False
+
+        try:
+            memory.embedding_id = str(point_id)
+            self.db.commit()
+            self.db.refresh(memory)
+            return True
+        except Exception as exc:
+            logger.warning("Memory %d embedding ID update failed: %s", memory.id, exc)
+            self.db.rollback()
+            return False
+
+    def reinforce(
+        self,
+        user_id: int,
+        memory_id: int,
+        amount: float = 0.1,
+    ) -> LongTermMemory | None:
+        """Reinforce one active memory owned by ``user_id``.
+
+        The explicit manual endpoint keeps its historical ``+0.1`` amount;
+        protocol usage reinforcement goes through ``USAGE_REINFORCEMENT_INCREMENT``.
+        """
+        memory = (
+            self.db.query(LongTermMemory)
+            .filter(
+                LongTermMemory.id == memory_id,
+                LongTermMemory.user_id == user_id,
+                LongTermMemory.is_active.is_(True),
+            )
+            .first()
+        )
+        if memory is None:
+            return None
+        return self._apply_reinforcement(memory, amount)
+
+    def _apply_reinforcement(self, memory: LongTermMemory, amount: float) -> LongTermMemory:
+        memory.confidence = min(1.0, memory.confidence + amount)
+        memory.access_count += 1
+        memory.last_accessed_at = datetime.now(timezone.utc)
+        self.db.commit()
+        self.db.refresh(memory)
+
+        if self._ws:
+            try:
+                fs_id = self._filesystem_id(memory.id)
+                self._ws.memory.reinforce_memory(fs_id, amount)
+            except Exception as exc:
+                logger.debug("Filesystem memory reinforce failed: %s", exc)
 
         return memory
 
     def decay(self, user_id: int) -> int:
-        """Apply time-based decay to all active memories for a user. Returns count of decayed memories."""
-        from datetime import datetime, timedelta, timezone
+        """Apply protocol decay to active long-term memories for one user."""
+        from backend.app.services.memory.consolidation import MemoryConsolidator
 
-        from sqlalchemy import and_, update
-
-        now = datetime.now(timezone.utc)
-        cutoff = now - timedelta(days=30)
-
-        stmt = (
-            update(LongTermMemory)
-            .where(
-                and_(
-                    LongTermMemory.user_id == user_id,
-                    LongTermMemory.is_active == True,  # noqa: E712
-                    LongTermMemory.last_accessed_at < cutoff,
-                )
-            )
-            .values(
-                confidence=LongTermMemory.confidence * 0.95,
-                decayed_at=now,
-            )
-        )
-        result = self.db.execute(stmt)  # type: ignore[assignment]
-        self.db.commit()
-        return result.rowcount  # type: ignore[attr-defined]
+        report = MemoryConsolidator(self.db).decay_and_prune_user(user_id)
+        return report.memories_decayed
 
     def search(
         self,

@@ -131,6 +131,7 @@ class FullTextSearch:
         language: str | None = None,
         limit: int = 20,
         snippet_length: int = 300,
+        user_id: int | None = None,
     ) -> list[FullTextResult]:
         try:
             safe_snippet = _safe_snippet_length(snippet_length)
@@ -144,6 +145,19 @@ class FullTextSearch:
                 f"MinWords=60, MaxFragments=3')"
             )
 
+            ownership_clause = ""
+            params: dict = {"query": expanded, "limit": limit}
+            if user_id is not None:
+                ownership_clause = """
+                    AND EXISTS (
+                        SELECT 1
+                        FROM repo_indexes
+                        WHERE repo_indexes.id = code_chunks.repo_id
+                          AND repo_indexes.user_id = :user_id
+                    )
+                """
+                params["user_id"] = user_id
+
             sql = text(f"""
                 SELECT
                     content,
@@ -155,11 +169,11 @@ class FullTextSearch:
                 FROM code_chunks
                 WHERE to_tsvector('english', COALESCE(content, ''))
                       @@ plainto_tsquery('english', :query)
+                {ownership_clause}
                 ORDER BY rank DESC
                 LIMIT :limit
             """)
 
-            params: dict = {"query": expanded, "limit": limit}
             if repo_id is not None:
                 sql = text(f"""
                     SELECT content, file_path, (rank), id, language, snippet
@@ -175,6 +189,7 @@ class FullTextSearch:
                         WHERE to_tsvector('english', COALESCE(content, ''))
                               @@ plainto_tsquery('english', :query)
                           AND repo_id = :repo_id
+                        {ownership_clause}
                     ) sub
                     ORDER BY rank DESC
                     LIMIT :limit
@@ -197,6 +212,7 @@ class FullTextSearch:
                               @@ plainto_tsquery('english', :query)
                           AND (:lang_filter IS NULL OR language = :lang_filter)
                           {"AND repo_id = :repo_id" if repo_id is not None else ""}
+                        {ownership_clause}
                     ) sub
                     ORDER BY rank DESC
                     LIMIT :limit

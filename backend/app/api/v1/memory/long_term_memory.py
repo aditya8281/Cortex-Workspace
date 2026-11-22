@@ -121,10 +121,7 @@ def reinforce_memory(
     user: User = Depends(get_current_user),
 ):
     service = LongTermMemoryService(db)
-    memory = db.get(LongTermMemory, memory_id)
-    if not memory or memory.user_id != user.id:
-        raise HTTPException(status_code=404, detail="Memory not found")
-    reinforced = service.reinforce(memory_id)
+    reinforced = service.reinforce(user.id, memory_id, amount=0.1)
     if not reinforced:
         raise HTTPException(status_code=404, detail="Memory not found")
     return {"confidence": reinforced.confidence}

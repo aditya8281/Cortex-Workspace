@@ -148,21 +148,6 @@ def delete_memory(
     return {"status": "deleted"}
 
 
-@router.post("/api/v1/memory/search", response_model=dict[str, Any])
-def search_memory(
-    payload: MemorySearchPayload,
-    db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
-):
-    """Semantic search over knowledge entries using vector similarity."""
-    manager = MemoryManager(db)
-    results = manager.search(
-        query=payload.query,
-        user_id=current_user.id,
-        category=payload.category,
-        limit=payload.limit,
-    )
-    return {"query": payload.query, "results": results}
 
 
 class ScanRepoPayload(BaseModel):

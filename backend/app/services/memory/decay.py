@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from backend.app.models.memory.episodic import EpisodicMemory
 from backend.app.models.memory.memory_graph import MemoryEdge, MemoryNode
 from backend.app.models.memory.semantic import SemanticMemory
+from backend.app.services.memory.consolidation import MemoryConsolidator
 
 # Decay rates per day
 EPISODIC_DECAY_RATE = 0.01
@@ -29,18 +30,28 @@ class ForgettingService:
         self.db = db
 
     def apply_decay(self, user_id: int) -> dict:
-        """Apply forgetting decay to all memories for a user."""
-        episodic_decayed = self._decay_episodic(user_id)
-        semantic_decayed = self._decay_semantic(user_id)
+        """Apply forgetting decay to all memories for a user atomically."""
+        try:
+            consolidation = MemoryConsolidator(self.db).decay_and_prune_user(user_id, commit=False)
+            episodic_decayed = self._decay_episodic(user_id)
+            semantic_decayed = self._decay_semantic(user_id)
 
-        episodic_gc = self._garbage_collect_episodic(user_id)
-        semantic_gc = self._garbage_collect_semantic(user_id)
+            episodic_gc = self._garbage_collect_episodic(user_id)
+            semantic_gc = self._garbage_collect_semantic(user_id)
+            self.db.commit()
+        except Exception:
+            self.db.rollback()
+            raise
 
         return {
             "episodic_decayed": episodic_decayed,
             "semantic_decayed": semantic_decayed,
             "episodic_gc": episodic_gc,
             "semantic_gc": semantic_gc,
+            "long_term_decayed": consolidation.memories_decayed,
+            "preferences_decayed": consolidation.preferences_decayed,
+            "long_term_pruned": consolidation.memories_pruned,
+            "preferences_pruned": consolidation.preferences_pruned,
             "timestamp": datetime.now(timezone.utc).replace(tzinfo=None).isoformat(),
         }
 
@@ -64,7 +75,7 @@ class ForgettingService:
                 count += 1
 
         if count > 0:
-            self.db.commit()
+            self.db.flush()
         return count
 
     def _decay_semantic(self, user_id: int) -> int:
@@ -84,7 +95,7 @@ class ForgettingService:
                 count += 1
 
         if count > 0:
-            self.db.commit()
+            self.db.flush()
         return count
 
     def _garbage_collect_episodic(self, user_id: int) -> int:
@@ -118,7 +129,7 @@ class ForgettingService:
             self.db.delete(memory)
 
         if count > 0:
-            self.db.commit()
+            self.db.flush()
         return count
 
     def _garbage_collect_semantic(self, user_id: int) -> int:
@@ -152,7 +163,7 @@ class ForgettingService:
             self.db.delete(memory)
 
         if count > 0:
-            self.db.commit()
+            self.db.flush()
         return count
 
     def get_forgetting_stats(self, user_id: int) -> dict:

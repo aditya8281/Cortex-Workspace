@@ -34,7 +34,7 @@ def mock_retrieval():
 @pytest.fixture()
 def mock_conv_service():
     class Mock:
-        def get_context_messages(self, conversation_id, max_tokens=32000):
+        def get_context_messages(self, conversation_id, max_tokens=32000, *, user_id=None):
             from backend.app.models.interaction.conversation import ConversationMessage
 
             return [
@@ -42,7 +42,7 @@ def mock_conv_service():
                 ConversationMessage(id=2, conversation_id=1, role="assistant", content="Hi there!", tokens=2),
             ]
 
-        def get_messages(self, conversation_id, limit=50):
+        def get_messages(self, conversation_id, limit=50, *, user_id=None):
             from backend.app.models.interaction.conversation import ConversationMessage
 
             return [
@@ -73,6 +73,34 @@ def test_retrieve_context(rag: RAGPipeline):
     assert ctx.source_count >= 1
     assert ctx.total_tokens > 0
     assert "[1]" in ctx.formatted_context
+
+
+def test_retrieve_context_aggregates_explicit_owned_repository_scopes():
+    class ScopedRetrieval:
+        def retrieve(self, query, repo_id=None, limit=10, sources=None, **kwargs):
+            from backend.app.services.intelligence.hybrid_retrieval import RetrievalResult
+
+            return [
+                RetrievalResult(
+                    content=f"content-{repo_id}",
+                    source="fulltext",
+                    score=0.9,
+                    file_path=f"{repo_id}.py",
+                )
+            ]
+
+    pipeline = RAGPipeline.__new__(RAGPipeline)
+    pipeline._retrieval = ScopedRetrieval()
+
+    context = pipeline.retrieve_context(
+        "private code",
+        repo_ids=[11, 22],
+        user_id=7,
+    )
+
+    assert context.source_count == 2
+    assert "[1] 11.py" in context.formatted_context
+    assert "[2] 22.py" in context.formatted_context
 
 
 def test_retrieve_context_empty():
@@ -111,7 +139,7 @@ def test_consolidate(rag: RAGPipeline):
 
 def test_consolidate_too_few_messages(rag: RAGPipeline):
     class ShortConv:
-        def get_messages(self, cid, limit=50):
+        def get_messages(self, cid, limit=50, *, user_id=None):
             from backend.app.models.interaction.conversation import ConversationMessage
 
             return [ConversationMessage(id=1, conversation_id=1, role="user", content="hi", tokens=1)]

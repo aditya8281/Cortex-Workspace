@@ -15,6 +15,9 @@ from backend.app.core.db import get_current_user, get_db
 from backend.app.models.interaction.conversation import Conversation
 from backend.app.models.interaction.user import User
 from backend.app.services.interaction.stream_manager import stream_manager
+from backend.app.services.memory.conversation_index import schedule_conversation_index
+from backend.app.services.memory.extraction import schedule_memory_extraction
+from backend.app.services.memory.preferences import PreferenceLearner
 
 logger = logging.getLogger(__name__)
 from backend.app.schemas.interaction.conversation import (
@@ -25,7 +28,6 @@ from backend.app.schemas.interaction.conversation import (
     CreateConversationRequest,
     SendMessageRequest,
 )
-from backend.app.services.intelligence.rag_pipeline import get_rag_pipeline
 from backend.app.services.interaction.conversation import (
     ConversationService,
     estimate_tokens,
@@ -108,7 +110,7 @@ async def get_conversation(
     conv = svc.get(conversation_id, current_user.id)
     if not conv:
         raise HTTPException(status_code=404, detail="Conversation not found")
-    messages = svc.get_messages(conversation_id)
+    messages = svc.get_messages(conversation_id, user_id=current_user.id)
     return ConversationDetailResponse(
         id=conv.id,
         title=conv.title,
@@ -196,6 +198,93 @@ async def _generate_response_task(
             buffer.mark_done(error=str(e))
 
 
+def _build_chat_operational_prompt(user_content: str) -> tuple[str, int]:
+    """Build measured tool, routing, and focus instructions for one chat turn."""
+    from backend.app.agents.tools.registry import get_tool_registry
+    from backend.app.services.intelligence.tool_router import (
+        build_tool_choice_hint,
+        classify_intent_tools,
+    )
+
+    registry = get_tool_registry()
+    tool_categories: dict[str, list[str]] = {}
+    for tool in registry.get_all():
+        category = tool.category or "general"
+        tool_categories.setdefault(category, [])
+        try:
+            properties = tool.schema.get("function", {}).get("parameters", {}).get("properties", {})
+            parameter_description = (
+                ", ".join(f"{name}: {prop.get('description', name)}" for name, prop in properties.items())
+                if properties
+                else ""
+            )
+            approval = " [REQUIRES APPROVAL]" if tool.requires_approval else ""
+            tool_categories[category].append(
+                f"    - {tool.name}: {tool.description} ({parameter_description}){approval}"
+            )
+        except Exception:
+            tool_categories[category].append(f"    - {tool.name}: {tool.description}")
+
+    sections: list[str] = []
+    if tool_categories:
+        sections.append(
+            "## TOOL USE RULES\n"
+            "Call a tool ONLY when you genuinely need to:\n"
+            "  - Read a file, search the web, run a command, get system info\n"
+            "  - Write/edit files, execute git operations, search memory\n"
+            "\n"
+            "Do NOT call a tool when:\n"
+            "  - The user is just chatting, asking a question, or making a request\n"
+            "    that you can answer from what you already know\n"
+            "  - The answer is in your training data or can be logically derived\n"
+            "  - The user didn't ask for something that requires external action\n"
+            "\n"
+            "HOW TO CALL:\n"
+            "  TOOL_CALL: tool_name(param=value, param2=value2)\n"
+            "  Put TOOL_CALL on its own line. Explain what you're doing FIRST, "
+            "then call the tool. After results come back, incorporate them.\n"
+            "\n"
+            "CRITICAL: After a tool returns, RE-READ the user's last message "
+            "and answer IT — don't get stuck on intermediate tool outputs.\n"
+            "Never call a tool more than once with the same arguments.\n"
+        )
+        sections.append("Available tools by category:")
+        category_order = ["system", "code", "files", "web", "knowledge", "general"]
+        ordered_categories = category_order + [
+            category for category in tool_categories if category not in category_order
+        ]
+        for category in ordered_categories:
+            if category not in tool_categories:
+                continue
+            sections.append(f"  [{category.capitalize()}]")
+            sections.extend(tool_categories[category])
+
+        intent = classify_intent_tools(user_content)
+        intent_hint = build_tool_choice_hint(intent)
+        if intent_hint:
+            sections.append(intent_hint)
+
+    sections.append(
+        "═══════════════════════════════════════════════════\n"
+        "CRITICAL: YOU MUST ANSWER THE USER'S LAST MESSAGE\n"
+        "═══════════════════════════════════════════════════\n\n"
+        "The user's LAST message in this conversation is your ONLY task.\n"
+        "- Ignore ALL previous messages except as background context.\n"
+        "- If a previous question asked X and now they ask Y: ANSWER Y.\n"
+        "- If you just received tool results: USE THEM to answer the question.\n"
+        "  Do NOT call another tool unless you genuinely lack information.\n"
+        "- If the user changes the subject: FOLLOW THEM. Drop the old topic.\n"
+        "- After your last tool call: PRODUCE A FINAL ANSWER. Not another tool call.\n"
+        "\n"
+        "FAILURE MODE: Calling tools in a loop without answering is a bug.\n"
+        "After tool results arrive, your first action should be answering."
+    )
+    operational_prompt = "\n\n".join(sections)
+    from backend.app.agents.token_counter import count_tokens
+
+    return operational_prompt, count_tokens(operational_prompt)
+
+
 async def _generate_response_task_impl(
     conversation_id: int,
     user_content: str,
@@ -219,10 +308,9 @@ async def _generate_response_task_impl(
     from backend.app.db.session import SessionLocal
     from backend.app.services.intelligence.llm.manager import llm_manager
     from backend.app.services.intelligence.llm.provider import LLMMessage
-    from backend.app.services.intelligence.tool_router import (
-        build_tool_choice_hint,
-        classify_intent_tools,
-    )
+
+    registry = get_tool_registry()
+    policy = default_policy()
 
     buffer = stream_manager.get_or_create_buffer(conversation_id)
     db = SessionLocal()
@@ -249,6 +337,7 @@ async def _generate_response_task_impl(
 
     # Save user message (dual-write: DB + filesystem)
     user_tokens = estimate_tokens(user_content)
+    user_message_persisted = False
     try:
         svc.add_message(conversation_id, "user", user_content, tokens=user_tokens)
         if model:
@@ -256,155 +345,125 @@ async def _generate_response_task_impl(
             if conv:
                 conv.model_used = model
         db.commit()
+        user_message_persisted = True
     except Exception as exc:
         logger.error("Failed to save user message: %s", exc)
         db.rollback()
 
-    # Build context via RAG (isolated session — never taint the main session)
-    rag_context = None
-    sources = []
-    try:
-        from backend.app.db.session import SessionLocal as RagSessionLocal
-
-        rag_db = RagSessionLocal()
+    if user_message_persisted:
+        learner_db: Session | None = None
         try:
-            rag = get_rag_pipeline(rag_db)
-            conv = svc.get(conversation_id, user_id)
-            repo_id = conv.repo_id if conv else None
-            rag_result = rag.retrieve_context(user_content, repo_id=repo_id, user_id=user_id)
-            sources = [
-                {"file_path": r.file_path, "score": r.score, "content": r.content[:300]} for r in rag_result.results
-            ]
-            rag_context = rag_result
-        finally:
-            rag_db.close()
-    except Exception:
-        logger.error("RAG pipeline failed", exc_info=True)
-
-    # ── Context budget: fit inside model's window ──────────────────
-    # Total sent = system (~3k) + history + tool results (~1k/it) + generation
-    # Reserve 512 for gen output, leave rest for system + tools
-    _reserve = 512
-    _system_estimate = 3000
-    _tool_estimate = min(6, _MAX_CHAT_TOOL_ITERATIONS) * 500  # ~500 tokens per tool result
-    _history_budget = max(2000, min(20000, settings.LLM_CONTEXT_SIZE - _system_estimate - _tool_estimate - _reserve))
-    history = svc.get_context_messages(conversation_id, max_tokens=_history_budget)
-
-    # Build system prompt from personality config + memories (isolated session)
-    from backend.app.services.personality.builder import build_system_prompt
-
-    try:
-        from backend.app.db.session import SessionLocal as MemorySessionLocal
-
-        memory_db = MemorySessionLocal()
-        try:
-            system_content = build_system_prompt(
-                memory_db, user_id=user_id, user_message=user_content, workspace=svc.workspace
+            learner_db = SessionLocal()
+            PreferenceLearner(learner_db).learn(
+                user_id,
+                user_content,
+                source="conversation",
+                source_id=conversation_id,
             )
-        finally:
-            memory_db.close()
-    except Exception as exc:
-        logger.warning("Memory-backed system prompt failed, using fallback: %s", exc)
-        system_content = build_system_prompt(None, user_id=None, user_message=user_content)
-
-    # Add RAG context if available
-    if rag_context and rag_context.formatted_context:
-        context_block = rag_context.formatted_context
-        system_content += f"\n\nRelevant context from the codebase:\n\n{context_block}"
-        system_content += "\nCite sources using [1], [2], etc. when referencing specific files."
-
-    # ── Tool descriptions with usage rules ───────────────────────
-    registry = get_tool_registry()
-    policy = default_policy()
-    tool_rules: list[str] = []
-
-    # Group tools by category
-    tool_categories: dict[str, list[str]] = {}
-    for t in registry.get_all():
-        cat = t.category or "general"
-        if cat not in tool_categories:
-            tool_categories[cat] = []
-        try:
-            props = t.schema.get("function", {}).get("parameters", {}).get("properties", {})
-            param_desc = (
-                ", ".join(f"{name}: {prop.get('description', name)}" for name, prop in props.items()) if props else ""
-            )
-            req = " [REQUIRES APPROVAL]" if t.requires_approval else ""
-            tool_categories[cat].append(f"    - {t.name}: {t.description} ({param_desc}){req}")
-        except Exception:
-            tool_categories[cat].append(f"    - {t.name}: {t.description}")
-
-    if tool_categories:
-        tool_rules.append(
-            "## TOOL USE RULES\n"
-            "Call a tool ONLY when you genuinely need to:\n"
-            "  - Read a file, search the web, run a command, get system info\n"
-            "  - Write/edit files, execute git operations, search memory\n"
-            "\n"
-            "Do NOT call a tool when:\n"
-            "  - The user is just chatting, asking a question, or making a request\n"
-            "    that you can answer from what you already know\n"
-            "  - The answer is in your training data or can be logically derived\n"
-            "  - The user didn't ask for something that requires external action\n"
-            "\n"
-            "HOW TO CALL:\n"
-            "  TOOL_CALL: tool_name(param=value, param2=value2)\n"
-            "  Put TOOL_CALL on its own line. Explain what you're doing FIRST, "
-            "then call the tool. After results come back, incorporate them.\n"
-            "\n"
-            "CRITICAL: After a tool returns, RE-READ the user's last message "
-            "and answer IT — don't get stuck on intermediate tool outputs.\n"
-            "Never call a tool more than once with the same arguments.\n"
-        )
-
-        tool_rules.append("Available tools by category:")
-        cat_order = ["system", "code", "files", "web", "knowledge", "general"]
-        for cat in cat_order:
-            if cat in tool_categories:
-                label = cat.capitalize()
-                tool_rules.append(f"  [{label}]")
-                tool_rules.extend(tool_categories[cat])
-        for cat in tool_categories:
-            if cat not in cat_order:
-                label = cat.capitalize()
-                tool_rules.append(f"  [{label}]")
-                tool_rules.extend(tool_categories[cat])
-
-        system_content += "\n\n" + "\n".join(tool_rules)
-
-        # Intent-based routing: classify the user message and inject tool hints.
-        intent = classify_intent_tools(user_content)
-        intent_hint = build_tool_choice_hint(intent)
-        if intent_hint:
-            system_content += intent_hint
+        except Exception as exc:
             logger.debug(
-                "Intent router: %s (confidence=%.2f) — hint injected",
-                intent.tools_needed or ["none"],
-                intent.confidence,
+                "Inline preference learning failed for user %d: %s",
+                user_id,
+                exc,
+                exc_info=True,
             )
+            if learner_db is not None:
+                try:
+                    learner_db.rollback()
+                except Exception as rollback_exc:
+                    logger.debug(
+                        "Inline preference learning rollback failed for user %d: %s",
+                        user_id,
+                        rollback_exc,
+                        exc_info=True,
+                    )
+        finally:
+            if learner_db is not None:
+                try:
+                    learner_db.close()
+                except Exception as close_exc:
+                    logger.debug(
+                        "Inline preference learning session close failed for user %d: %s",
+                        user_id,
+                        close_exc,
+                        exc_info=True,
+                    )
 
-    # ── Binding focus instruction ──────────────────────────────
-    system_content += (
-        "\n\n═══════════════════════════════════════════════════\n"
-        "⚠️  CRITICAL: YOU MUST ANSWER THE USER'S LAST MESSAGE\n"
-        "═══════════════════════════════════════════════════\n\n"
-        "The user's LAST message in this conversation is your ONLY task.\n"
-        "- Ignore ALL previous messages except as background context.\n"
-        "- If a previous question asked X and now they ask Y: ANSWER Y.\n"
-        "- If you just received tool results: USE THEM to answer the question.\n"
-        "  Do NOT call another tool unless you genuinely lack information.\n"
-        "- If the user changes the subject: FOLLOW THEM. Drop the old topic.\n"
-        "- After your last tool call: PRODUCE A FINAL ANSWER. Not another tool call.\n"
-        "\n"
-        "FAILURE MODE: Calling tools in a loop without answering is a bug.\n"
-        "After tool results arrive, your first action should be answering.\n"
-        "═══════════════════════════════════════════════════\n"
+    # Build one protocol-owned context prompt. Providers open their own sessions.
+    from backend.app.services.interaction.chat_window import ChatWindowBudget
+    from backend.app.services.memory.assembly import ContextAssemblyService
+    from backend.app.services.memory.protocol import ContextRequest
+    from backend.app.services.memory.providers import (
+        build_default_providers,
+        record_retained_memory_usage,
     )
 
-    # Build message history for LLM
+    conv = svc.get(conversation_id, user_id)
+    repo_id = conv.repo_id if conv else None
+    operational_prompt, tool_rule_tokens = _build_chat_operational_prompt(user_content)
+    resolved_model = await llm_manager.resolve_model_id(model)
+    model = resolved_model
+    model_context_window = await llm_manager.resolve_context_window(resolved_model, db=db)
+    output_max_tokens = max(1, settings.LLM_MAX_TOKENS)
+    chat_budget = ChatWindowBudget.create(
+        context_window=model_context_window,
+        requested_max_tokens=output_max_tokens,
+        tool_rule_tokens=tool_rule_tokens,
+        max_tool_iterations=_MAX_CHAT_TOOL_ITERATIONS,
+    )
+    base_prompt = settings.CORTEX_SYSTEM_PROMPT.format(name=settings.CORTEX_NAME)
+
+    context_request = ContextRequest(
+        session_factory=SessionLocal,
+        user_id=user_id,
+        user_message=user_content,
+        conversation_id=conversation_id,
+        repo_id=repo_id,
+        model_context_window=model_context_window,
+        reserved_output_tokens=chat_budget.reserved_output_tokens,
+        tool_overhead_tokens=chat_budget.tool_overhead_tokens,
+        base_prompt=base_prompt,
+        operational_prompt=operational_prompt,
+        purpose="chat",
+    )
+    assembler = ContextAssemblyService(build_default_providers("chat"))
+    assembled = await assembler.build(context_request)
+    system_content = assembled.system_prompt
+
+    sources: list[dict] = []
+    rag_block = next((block for block in assembled.blocks if block.provider == "rag"), None)
+    if rag_block is not None:
+        sources = [
+            {
+                "file_path": item.get("file_path"),
+                "score": item.get("score", 0.0),
+                "content": str(item.get("text", ""))[:300],
+            }
+            for item in rag_block.items
+        ]
+
+    try:
+        record_retained_memory_usage(assembled, SessionLocal, user_id)
+    except Exception as exc:
+        logger.warning("Memory usage reinforcement failed for user %d: %s", user_id, exc)
+
+    history = svc.get_context_messages(
+        conversation_id,
+        max_tokens=assembled.remaining_tokens,
+        user_id=user_id,
+    )
+
+    # Build complete LLM messages from the protocol prompt and newest history.
     llm_messages = [LLMMessage(role="system", content=system_content)]
     for msg in history:  # type: ignore[attr-defined]
         llm_messages.append(LLMMessage(role=msg.role, content=msg.content))
+    if not history:
+        llm_messages.append(LLMMessage(role="user", content=user_content))
+    else:
+        last_message = history[-1]
+        if last_message.role != "user" or last_message.content != user_content:
+            llm_messages.append(LLMMessage(role="user", content=user_content))
+    llm_messages = chat_budget.fit_messages(llm_messages)
 
     full_response = ""
     thinking_content = ""
@@ -433,10 +492,11 @@ async def _generate_response_task_impl(
             _think_buf = ""  # Accumulator inside <think> tags
             _in_think = False
 
+            llm_messages = chat_budget.fit_messages(llm_messages)
             async for chunk in llm_manager.chat_stream(
                 llm_messages,
                 model=model,
-                max_tokens=2048,
+                max_tokens=output_max_tokens,
                 temperature=0.7,
             ):
                 if chunk.get("type") == "thinking":
@@ -638,9 +698,11 @@ async def _generate_response_task_impl(
                             f"data: {json.dumps({'type': 'tool_result', 'tool': tool_name, 'result': result_text, 'denied': True})}\n\n"
                         )
                         llm_messages.append(
-                            LLMMessage(
-                                role="user",
-                                content=f"── TOOL RESULT: {tool_name} ──\n{result_text}\n── END TOOL RESULT ──\n\n[NEXT STEP: Answer the user NOW using this result. Do NOT call the same tool again.]",
+                            chat_budget.tool_result_message(
+                                tool_name,
+                                result_text,
+                                next_step=("Answer the user NOW using this result. Do not call the same tool again."),
+                                result_count=len(tool_calls),
                             )
                         )
                         continue
@@ -661,9 +723,13 @@ async def _generate_response_task_impl(
                                 f"data: {json.dumps({'type': 'tool_result', 'tool': tool_name, 'result': result_text, 'denied': True})}\n\n"
                             )
                             llm_messages.append(
-                                LLMMessage(
-                                    role="user",
-                                    content=f"── TOOL RESULT: {tool_name} ──\n{result_text}\n── END TOOL RESULT ──\n\n[NEXT STEP: Answer the user NOW using available information. Do NOT retry the denied tool.]",
+                                chat_budget.tool_result_message(
+                                    tool_name,
+                                    result_text,
+                                    next_step=(
+                                        "Answer the user NOW using available information. Do not retry the denied tool."
+                                    ),
+                                    result_count=len(tool_calls),
                                 )
                             )
                             continue
@@ -674,26 +740,14 @@ async def _generate_response_task_impl(
                     except Exception as exc:
                         tool_result = f"Tool '{tool_name}' execution error: {exc}"
 
-                    # Truncate very long results
-                    if len(tool_result) > 4000:
-                        tool_result = tool_result[:4000] + "\n... (truncated)"
-
                     buffer.push(
                         f"data: {json.dumps({'type': 'tool_result', 'tool': tool_name, 'result': tool_result[:500]})}\n\n"
                     )
                     llm_messages.append(
-                        LLMMessage(
-                            role="user",
-                            content=f"── TOOL RESULT: {tool_name} ──\n{tool_result}\n── END TOOL RESULT ──\n\n[NEXT STEP: Answer the user's question using this result. Do NOT call another tool unless you are certain more information is needed.]",
-                        )
-                    )
-
-                # ── Pin user's original question (after 2+ tool calls) ──
-                if total_tool_calls >= 2:
-                    llm_messages.append(
-                        LLMMessage(
-                            role="system",
-                            content=f'[REMINDER] The user\'s original request was: "{user_content[:300]}". Answer IT, not intermediate tool steps.',
+                        chat_budget.tool_result_message(
+                            tool_name,
+                            tool_result,
+                            result_count=len(tool_calls),
                         )
                     )
 
@@ -788,6 +842,7 @@ async def _generate_response_task_impl(
         buffer.push(f"data: {json.dumps({'type': 'chunk', 'content': error_msg, 'tokens': response_tokens})}\n\n")
 
     # ALWAYS write assistant message to DB
+    assistant_persisted = False
     try:
         svc.add_message(
             conversation_id,
@@ -797,6 +852,7 @@ async def _generate_response_task_impl(
             thinking_content=thinking_content or None,
         )
         db.commit()
+        assistant_persisted = True
     except Exception as exc:
         logger.error("Failed to write assistant response to DB: %s", exc)
         db.rollback()
@@ -818,11 +874,23 @@ async def _generate_response_task_impl(
     }
     buffer.mark_done(final_data=done_data)
 
-    # Background insight extraction
-    try:
-        await svc.extract_insights(conversation_id, user_id, model=model)
-    except Exception as exc:
-        logger.error("Background insight extraction failed for conversation %d: %s", conversation_id, exc)
+    if assistant_persisted:
+        try:
+            schedule_conversation_index(conversation_id, user_id)
+        except Exception as exc:
+            logger.warning(
+                "Failed to schedule conversation indexing for conversation %d: %s",
+                conversation_id,
+                exc,
+            )
+        try:
+            schedule_memory_extraction(conversation_id, user_id, model=model)
+        except Exception as exc:
+            logger.warning(
+                "Failed to schedule memory extraction for conversation %d: %s",
+                conversation_id,
+                exc,
+            )
 
     try:
         db.close()

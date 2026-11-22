@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from backend.app.core.circuit_breaker import qdrant_circuit_breaker
 from backend.app.core.vector_db import VectorDB, get_vector_db
+from backend.app.models.awareness.repo_index import RepoIndex
 from backend.app.services.intelligence.embedding_service import EmbeddingService, get_embedding_service
 from backend.app.services.intelligence.fulltext import FullTextSearch, get_fulltext_search
 
@@ -66,12 +67,21 @@ class HybridRetrievalV2:
         if sources is None:
             sources = ["vector", "fulltext"]
 
+        repo_scope = self._repo_scope(repo_id=repo_id, user_id=user_id)
+        if repo_scope == []:
+            return []
+
         all_results: dict[str, list[RetrievalResult]] = {}
 
         if "vector" in sources:
-            all_results["vector"] = self._vector_search(query, repo_id, limit * 3, user_id=user_id)
+            all_results["vector"] = self._vector_search(query, repo_scope, limit * 3)
         if "fulltext" in sources:
-            all_results["fulltext"] = self._fulltext_search(query, repo_id, limit * 3)
+            all_results["fulltext"] = self._fulltext_search(
+                query,
+                repo_scope,
+                limit * 3,
+                user_id=user_id,
+            )
         if "graph" in sources:
             all_results["graph"] = self._graph_search(query, limit)
 
@@ -80,8 +90,27 @@ class HybridRetrievalV2:
         diverse = self._mmr_rerank(deduped, limit, diversity_penalty)
         return diverse
 
+    def _repo_scope(self, repo_id: int | None, user_id: int | None) -> list[int] | None:
+        """Resolve repository scope, enforcing ownership for authenticated retrieval."""
+        if user_id is None:
+            return [repo_id] if repo_id is not None else None
+
+        owned_repo_ids = [
+            repo_id
+            for (repo_id,) in self._db.query(RepoIndex.id)
+            .filter(RepoIndex.user_id == user_id)
+            .order_by(RepoIndex.id)
+            .all()
+        ]
+        if repo_id is not None:
+            return [repo_id] if repo_id in owned_repo_ids else []
+        return owned_repo_ids
+
     def _vector_search(
-        self, query: str, repo_id: int | None, limit: int, user_id: int | None = None
+        self,
+        query: str,
+        repo_scope: list[int] | None,
+        limit: int,
     ) -> list[RetrievalResult]:
         if not qdrant_circuit_breaker.allow_request():
             logger.warning("Qdrant circuit breaker is OPEN — skipping vector search")
@@ -90,20 +119,22 @@ class HybridRetrievalV2:
         query_vector = self._embedder.embed_single(query)
         results = []
 
-        # System-level brain collections — no user isolation needed.
-        # cortex_code: code embeddings (shared knowledge).
-        # cortex_docs: document embeddings (PDFs, docs, admin-specified paths).
-        for collection in [CODE_COLLECTION, DOCS_COLLECTION]:
-            try:
-                filter_payload = {}
-                if repo_id and collection == CODE_COLLECTION:
-                    filter_payload["repo_id"] = repo_id
+        # Authenticated code retrieval must target owned repositories only.
+        # ``None`` preserves the legacy unscoped behavior for callers without a user.
+        code_repo_ids = repo_scope if repo_scope is not None else [None]
+        searches = [
+            (CODE_COLLECTION, {"repo_id": repo_id} if repo_id is not None else None) for repo_id in code_repo_ids
+        ]
+        # cortex_docs is a shared document collection, not user repository code.
+        searches.append((DOCS_COLLECTION, None))
 
+        for collection, filter_payload in searches:
+            try:
                 hits = self._vector_db.search(
                     collection,
                     query_vector,
                     limit=limit,
-                    filter_payload=filter_payload if filter_payload else None,
+                    filter_payload=filter_payload,
                 )
 
                 for hit in hits:
@@ -130,21 +161,34 @@ class HybridRetrievalV2:
 
         return results
 
-    def _fulltext_search(self, query: str, repo_id: int | None, limit: int) -> list[RetrievalResult]:
+    def _fulltext_search(
+        self,
+        query: str,
+        repo_scope: list[int] | None,
+        limit: int,
+        user_id: int | None = None,
+    ) -> list[RetrievalResult]:
         results = []
 
-        code_results = self._fulltext.search_code(query, repo_id=repo_id, limit=limit)
-        for r in code_results:
-            results.append(
-                RetrievalResult(
-                    content=r.content,
-                    source="fulltext",
-                    score=min(1.0, r.rank),
-                    file_path=r.file_path,
-                    chunk_id=r.chunk_id,
-                    language=r.language,
-                )
+        code_repo_ids = repo_scope if repo_scope is not None else [None]
+        for repo_id in code_repo_ids:
+            code_results = self._fulltext.search_code(
+                query,
+                repo_id=repo_id,
+                limit=limit,
+                user_id=user_id,
             )
+            for r in code_results:
+                results.append(
+                    RetrievalResult(
+                        content=r.content,
+                        source="fulltext",
+                        score=min(1.0, r.rank),
+                        file_path=r.file_path,
+                        chunk_id=r.chunk_id,
+                        language=r.language,
+                    )
+                )
 
         doc_results = self._fulltext.search_documents(query, limit=limit)
         for r in doc_results:

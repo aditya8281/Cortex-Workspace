@@ -91,6 +91,23 @@ class EmbeddingService:
                 return self._mock_embed(text)
         return self._mock_embed(text)
 
+    def embed_strict(self, text: str) -> list[float]:
+        """Embed using a real backend; never fall back to deterministic mock vectors."""
+        self._load_model()
+        if self._backend == "onnx" and self._model:
+            try:
+                inputs = self._tokenize(text)
+                result = self._model.run(None, inputs)
+                return result[0][0].tolist()
+            except Exception as exc:
+                raise RuntimeError(f"ONNX embedding failed: {exc}") from exc
+        if self._backend == "ollama":
+            try:
+                return self._run_async(self._embed_via_ollama([text]))[0]
+            except Exception as exc:
+                raise RuntimeError(f"Ollama embedding failed: {exc}") from exc
+        raise RuntimeError("No real embedding backend available for strict embedding")
+
     def embed_batch(self, texts: list[str]) -> list[list[float]]:
         self._load_model()
         if self._backend == "onnx" and self._model:

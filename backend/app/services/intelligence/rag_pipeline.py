@@ -101,42 +101,6 @@ class RAGPipeline:
             source_count=source_count,
         )
 
-    def build_messages(
-        self,
-        conversation_id: int,
-        user_message: str,
-        repo_id: int | None = None,
-        max_history_tokens: int = 28000,
-        *,
-        user_id: int | None = None,
-    ) -> list[dict]:
-        context = self.retrieve_context(user_message, repo_id, user_id=user_id)
-
-        history = self._conv_service.get_context_messages(
-            conversation_id,
-            max_tokens=max_history_tokens,
-            user_id=user_id,
-        )
-
-        messages = []
-
-        system_parts = ["You are Cortex, a helpful AI assistant with access to the user's codebase and knowledge."]
-        if context.formatted_context:
-            system_parts.append(f"Relevant context from the codebase:\n\n{context.formatted_context}")
-            system_parts.append(
-                "\nUse this context to answer the user's question. "
-                "Cite sources using [1], [2], etc. when referencing specific files."
-            )
-
-        messages.append({"role": "system", "content": "\n\n".join(system_parts)})
-
-        for msg in history:  # type: ignore[attr-defined]
-            messages.append({"role": msg.role, "content": msg.content})
-
-        messages.append({"role": "user", "content": user_message})
-
-        return messages
-
     def consolidate(
         self,
         conversation_id: int,
@@ -161,9 +125,6 @@ class RAGPipeline:
                     facts.append(fact)
 
         return facts[:5]
-
-    # build_messages removed - no callers per inventory. User-facing prompt assembly
-    # now uses the Memory Context Protocol via ContextAssemblyService.
 
 
 def get_rag_pipeline(db: Session) -> RAGPipeline:

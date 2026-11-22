@@ -388,6 +388,29 @@ class OllamaProvider(LLMProvider):
                     return []
         return []
 
+    async def context_window(self, model: str | None = None) -> int | None:
+        """Return context length reported by Ollama's model metadata."""
+        model = model or await self._default_model()
+        try:
+            response = await self._client.post("/api/show", json={"model": model})
+            response.raise_for_status()
+            payload = response.json()
+        except Exception as exc:
+            logger.debug("Ollama context lookup failed for %s: %s", model, exc)
+            return None
+
+        model_info = payload.get("model_info") or {}
+        lengths = [
+            int(value)
+            for key, value in model_info.items()
+            if "context_length" in key.lower() and isinstance(value, (int, float)) and int(value) > 0
+        ]
+        return max(lengths) if lengths else None
+
+    async def default_model(self) -> str | None:
+        """Return the first installed Ollama model as concrete model ID."""
+        return await self._default_model()
+
     async def is_available(self) -> bool:
         for attempt in range(3):
             try:
