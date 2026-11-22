@@ -49,7 +49,7 @@ class OllamaProvider(LLMProvider):
                 "model": model,
                 "messages": formatted,
                 "stream": False,
-                "think": True,
+                "think": False,  # Disable thinking for non-streaming; streaming handles thinking properly
                 "options": {
                     "num_predict": (config or {}).get("max_tokens", 2048),
                     "temperature": (config or {}).get("temperature", 0.7),
@@ -86,7 +86,7 @@ class OllamaProvider(LLMProvider):
                 "model": model,
                 "messages": formatted,
                 "stream": False,
-                "think": True,
+                "think": False,  # Disable thinking for non-streaming; streaming handles thinking properly
                 "options": {
                     "num_predict": max_tokens,
                     "temperature": temperature,
@@ -154,7 +154,7 @@ class OllamaProvider(LLMProvider):
             "model": model,
             "messages": formatted,
             "stream": False,
-            "think": True,  # Enable thinking for reasoning models
+            "think": False,  # Disable thinking for non-streaming; streaming handles thinking properly
             "options": {
                 "num_predict": max_tokens,
                 "temperature": temperature,
@@ -232,7 +232,7 @@ class OllamaProvider(LLMProvider):
                 "model": model,
                 "messages": formatted,
                 "stream": True,
-                "think": True,  # Enable thinking field for reasoning models
+                "think": False,  # Disable thinking for streaming; thinking content handled separately if needed
                 "options": {
                     "num_predict": (config or {}).get("max_tokens", 2048),
                     "temperature": (config or {}).get("temperature", 0.7),
