@@ -86,7 +86,7 @@ These principles govern all decisions in the CORTEX system. They are immutable u
 │   ├── v1.05/                  # Security layer
 │   ├── v1.06/                  # Developer tools
 │   ├── v1.07/                  # Interaction layer
-│   ├── v1.08/                  # Awareness Expansion
+│   ├── v1.08/                  # Memory Context Protocol ✅
 │   ├── v1.09/                  # Knowledge Management (The Knowledge)
 │   ├── v1.10/                  # Planning & Orchestration
 │   ├── v1.11/                  # Interaction & Communication
@@ -153,7 +153,7 @@ The CORTEX system is built across 14 executable versions (v1.01 through v1.14), 
 | **v1.05** | The Vault | 3-5 days | Fernet encryption, secure password cache, vault CLI |
 | **v1.06** | The Developer | 3-5 days | Skills, hooks, commands, developer ecosystem |
 | **v1.07** | The Interaction | 4-6 days | SSE streaming UI, chat interface, agent dashboard |
-| **v1.08** | Awareness Expansion | 6-7 days | Desktop, terminal, browser, clipboard, workspace, notification, calendar, email, and system resource awareness |
+| **v1.08** | Memory Context Protocol | 6-7 days | Unified context assembly, 5 providers (profile/preferences/memories/past_convs/RAG), budget allocator, cross-chat recall, preference learning, extraction/consolidation |
 | **v1.09** | The Knowledge | 30-40 days | Directory ingestion, file parsing, embedding, knowledge graph, semantic search, cross-conversation memory, learning (preferences, workflows, patterns, anomalies), SM-2 forgetting, consolidation, compression, dynamic context budget, prospective memory |
 | **v1.10** | Planning & Orchestration | 7-8 days | Task decomposition, scheduling, parallel execution, goal management, decision support, orchestration |
 | **v1.11** | Interaction & Communication | 7-8 days | Voice, command palette, proactive assistance, multi-modal, ambient intelligence |

@@ -30,7 +30,7 @@ The current repository contains:
 - **Embeddings:** ONNX Runtime BGE-M3 (768-dim)
 - **Tests:** 2077 passing, 30 frontend pages, 59 backend API endpoint files
 
-### Versions Complete (v1.01–v1.07)
+### Versions Complete (v1.01–v1.08)
 
 | Version | Name | Phases | Key Deliverables |
 |---------|------|--------|------------------|
@@ -41,10 +41,12 @@ The current repository contains:
 | v1.05 | Privacy & Trust | 4/4 ✅ | 6 privacy models, encryption (Fernet), access control, audit logging, consent, data export, transparency, vault management, 79 privacy tests |
 | v1.06 | Cognition & Execution | 5/5 ✅ | Agent system hardening, integrity engines, execution monitoring, cognition dashboard |
 | v1.07 | Interaction & Models | 4/4 ✅ | SSE streaming UI, chat interface, agent dashboard, models page redesign, download manager, 2068 tests |
+| **v1.08** | **Memory Context Protocol** | **5/5 ✅** | **Unified context assembly, 5 providers (profile/preferences/memories/past_convs/RAG), budget allocator, cross-chat recall, preference learning, extraction/consolidation, 15+ new memory tests, 15+ new API tests** |
 
-### What Works (After v1.01–v1.07)
+### What Works (After v1.01–v1.08)
 
 - **Memory domain:** Episodic, semantic, working memory, memory graph, auto-connections, long-term memory, search (vector + fulltext + graph via RRF + MMR), forgetting/temporal decay
+- **Memory Context Protocol (v1.08):** Unified context assembly with 5 providers (profile, preferences, memories, past_conversations, RAG), budget-aware allocation, cross-chat recall via conversation summaries, inline preference learning, background extraction/consolidation, periodic consolidation job. All 5 user-facing LLM paths (chat, agent loop, executor, search/answer) route through protocol.
 - **Awareness domain:** Filesystem indexing, repository scanning, project detection, device info, environment scanning, health monitoring, indexing config, context & attention
 - **Privacy domain:** Fernet encryption, access control (RBAC + ABAC), audit logging, consent management, data export, data deletion, transparency reports, vault (lock/unlock/upload/download/move/rename)
 - **Cognition domain:** Integrity analysis (10 engines), execution monitoring, agent hardening
@@ -57,17 +59,16 @@ The current repository contains:
 - **Integration:** Model downloads (pause/resume/reorder/bulk), sync, Ollama catalog, recommended models
 - **2068 tests passing**
 
-### What's Not Yet Built (v1.08–v1.14)
+### What's Not Yet Built (v1.09–v1.14)
 
 | Version | Name | Phases | Status |
 |---------|------|--------|--------|
-| v1.08 | Awareness Expansion | 5 | Next — desktop, terminal, browser, clipboard, workspace, notification, calendar, email awareness |
-| v1.09 | The Knowledge | — | In planning — 18 phases, 108 tasks |
-| v1.10 | Planning & Orchestration | — | Not started |
-| v1.11 | Interaction & Communication | — | Not started |
-| v1.12 | The Developer | — | In planning — 11 phases, 23 capabilities |
-| v1.13 | The Optimizer | — | Not started |
-| v1.14 | The Polished | — | Not started |
+| **v1.09** | **The Knowledge** | **18** | **Next — 18 phases, 28 capabilities (knowledge ingestion, sync, search, graph, learning, personalization, cross-conversation memory, SM-2 forgetting, consolidation, compression, prospective memory)** |
+| v1.10 | Planning & Orchestration | 5 | Not started |
+| v1.11 | Interaction & Communication | 5 | Not started |
+| v1.12 | The Developer | 11 | In planning — 11 phases, 23 capabilities |
+| v1.13 | The Optimizer | 6 | Not started |
+| v1.14 | The Polished | 4 | Not started |
 
 ---
 
@@ -133,6 +134,7 @@ The 7 Red Team deliverables are:
 | Docker GPU support (G6) | Low | v1.14+ Phase-3 | Not planned |
 | Systemd service file (G7) | Low | v1.08 (alongside desktop work) | Not planned |
 | Cross-version integration tests in v1.06 | Medium | v1.06 P06 (dedicated phase) | Not planned |
+| **Memory Context Protocol (v1.08)** | **High** | **v1.08** | **✅ Complete** |
 
 ---
 
@@ -235,7 +237,7 @@ TRACK G (Utility):    v1.13 (after v1.08, v1.09)
 | v1.05 | Privacy & Trust | Capability | 4 | 9 | 4-5 days |
 | v1.06 | Cognition & Execution Core | Capability | 5 | 8 | 6-7 days |
 | v1.07 | Memory Evolution | Capability | 4 | 6 | 5-6 days |
-| v1.08 | Awareness Expansion | Capability | 5 | 10 | 6-7 days |
+| **v1.08** | **Memory Context Protocol** | **Capability** | **5** | **10** | **6-7 days** |
 | v1.09 | The Knowledge | Capability | 18 | 28 | 30-40 days |
 | v1.10 | Planning & Orchestration | Capability | 5 | 13 | 7-8 days |
 | v1.11 | Interaction & Communication | Capability | 5 | 12 | 7-8 days |
@@ -338,14 +340,24 @@ TRACK G (Utility):    v1.13 (after v1.08, v1.09)
 **Duration:** 5-6 days
 **Location:** `.agents/plans/versions/v1.07/`
 
-#### v1.08: Awareness Expansion
-**Question:** Does awareness extend beyond files?
+#### v1.08: Memory Context Protocol — COMPLETE
+**Question:** Can Cortex assemble user context intelligently for every LLM call?
 **Type:** Capability delivery
-**What it does:** Desktop, terminal, browser, clipboard, running applications, notification, calendar, email, workspace, temporal awareness
-**Capabilities:** A4, A5, A6, A7, A8, A10, A11, A12, A13, A16 (10)
-**Phases:** 5
+**What it does:** Unified context assembly with budget-aware providers (profile, preferences, memories, past conversations, RAG), cross-chat recall via conversation summaries, inline preference learning, background extraction/consolidation, periodic consolidation job. All user-facing LLM paths (chat, agent loop, executor, search/answer) now route through the protocol.
+**Capabilities:** M1-M13 (10 memory capabilities) + protocol infrastructure
+**Phases:** 5 (P01 Protocol Contract, P02 Budget Allocator, P03 Providers + Chat Integration, P04 Cross-Chat Recall + Preferences, P05 Extraction/Consolidation + Jobs)
 **Duration:** 6-7 days
 **Location:** `.agents/plans/versions/v1.08/`
+**Status:** ✅ Complete (2026-11-23)
+
+**Key Achievements:**
+- Single protocol contract (`ContextRequest` → `ContextProvider` → `ContextAssemblyService` → `AssembledContext`)
+- 5 providers with priority-based budget: profile (6%), preferences (8%), memories (15%), past_conversations (8%), RAG (20%)
+- All 5 user-facing LLM paths migrated: chat, agent_loop, executor, search/answer
+- Cross-chat recall via `conversation_summaries` + Qdrant `cortex_conversations`
+- Inline preference learner (regex) + explicit API (confidence=1.0, source=explicit)
+- Background extraction (newest 50 messages) + consolidation (600s interval)
+- 248 memory tests + 13 call-site parity tests + 15 API tests passing
 
 #### v1.09: The Knowledge — Knowledge Management
 **Question:** Can Cortex understand and remember what's in my files?
@@ -441,9 +453,10 @@ This matrix maps every reference architecture feature to its implementing versio
 | Features (Section 6) | 1 | 1 | 0 |
 | Daily Tools (Section 4.5) | 3 | 0 | 3 |
 | Tier 3 (Section 7.1) | 2 | 0 | 2 |
-| **Total** | **18** | **13** | **5** |
+| **Memory Context Protocol (v1.08)** | **10** | **10** | **0** |
+| **Total** | **28** | **23** | **5** |
 
-**All 7 critical reference architecture features are planned in v1.02.** The 5 unimplemented features are lower-priority items assigned to later versions without dedicated phase plans.
+**All 7 critical reference architecture features are planned in v1.02.** **Memory Context Protocol (10 features) complete in v1.08.** The 5 unimplemented features are lower-priority items assigned to later versions without dedicated phase plans.
 
 ---
 
@@ -526,6 +539,21 @@ The restructured v1.02 absorbs all 7 critical and 8 important reference architec
 | Temporal memory | Memory Foundation | M12 |
 | Session search (conversation embedding) | reference architecture 6.Features.1 | Integrated into P04/P05 |
 
+### v1.08 — Memory Context Protocol (10 features)
+
+| Feature | Source | Capabilities |
+|---------|--------|-------------|
+| Protocol contract & budget allocator | v1.08 P01-P02 | M1-M13 infrastructure |
+| 5 context providers (profile, prefs, memories, past_convs, RAG) | v1.08 P03 | M1-M13 |
+| Cross-chat recall via conversation summaries | v1.08 P04 | M11 (cross-conversation memory) |
+| Inline preference learning + explicit API | v1.08 P04 | L1 (preference learning) |
+| Background extraction (newest 50 messages) | v1.08 P05 | M3 (consolidation) |
+| Background consolidation job (600s) | v1.08 P05 | M3, M5, M8 |
+| Chat path migration (5 providers) | v1.08 P03 | M1-M13 |
+| Agent loop migration (3 providers) | v1.08 P03 | M1-M13 |
+| Executor migration (protocol fallback) | v1.08 P03 | M1-M13 |
+| Search/answer migration (protocol + code context) | v1.08 P03 | M1-M13 |
+
 ### v1.09-v1.14 — Remaining reference architecture Features
 
 | Feature | reference architecture Source | Version |
@@ -536,6 +564,21 @@ The restructured v1.02 absorbs all 7 critical and 8 important reference architec
 | Webhook system (CRUD + HMAC) | 4.5.Daily.1 | v1.13 |
 | Contacts system (CardDAV) | 4.5.Daily.3 | v1.13 |
 | Deep research engine | 4.5.Daily.4 | v1.14 |
+
+### v1.08 — Memory Context Protocol (10 features) — ✅ Complete
+
+| Feature | Source | Version | Status |
+|---------|--------|---------|--------|
+| Protocol contract & budget allocator | v1.08 | v1.08 | ✅ |
+| 5 context providers | v1.08 | v1.08 | ✅ |
+| Cross-chat recall via summaries | v1.08 | v1.08 | ✅ |
+| Inline preference learning + API | v1.08 | v1.08 | ✅ |
+| Background extraction | v1.08 | v1.08 | ✅ |
+| Background consolidation job | v1.08 | v1.08 | ✅ |
+| Chat path migration | v1.08 | v1.08 | ✅ |
+| Agent loop migration | v1.08 | v1.08 | ✅ |
+| Executor migration | v1.08 | v1.08 | ✅ |
+| Search/answer migration | v1.08 | v1.08 | ✅ |
 
 ---
 
