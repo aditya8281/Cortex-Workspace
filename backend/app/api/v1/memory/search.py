@@ -189,6 +189,10 @@ async def search_with_answer(
     """Search and synthesize an AI answer from results."""
     from backend.app.services.intelligence.llm.manager import llm_manager
     from backend.app.services.intelligence.llm.provider import LLMMessage
+    from backend.app.services.memory.assembly import ContextAssemblyService
+    from backend.app.services.memory.protocol import ContextRequest
+    from backend.app.services.memory.providers import build_default_providers
+    from backend.app.db.session import SessionLocal
 
     retrieval = HybridRetrievalV2(db)
     results = retrieval.retrieve(
@@ -197,22 +201,52 @@ async def search_with_answer(
         limit=payload.max_results or 10,
     )
 
+    # Build code context from retrieval results
     context_parts: list[str] = []
     for r in results:
         context_parts.append(f"[{r.source}: {r.file_path or 'unknown'}]\n{r.content[:500]}")
 
-    context = "\n\n".join(context_parts[:10])
+    code_context = "\n\n".join(context_parts[:10])
+
+    # Build protocol context (profile, preferences, memories, past_conversations, rag)
+    try:
+        assembler = ContextAssemblyService(build_default_providers("chat"))
+        resolved_model = await llm_manager.resolve_model_id(None)
+        model_context_window = await llm_manager.resolve_context_window(resolved_model, db=db)
+
+        # Include code context in operational prompt
+        operational_prompt = (
+            f"Relevant code context from search:\n{code_context}\n\n"
+            "Answer the user's question using the provided context. "
+            "Be concise and cite sources. If the context doesn't contain enough info, say so."
+        )
+
+        context_request = ContextRequest(
+            session_factory=SessionLocal,
+            user_id=current_user.id,
+            user_message=payload.query,
+            conversation_id=None,
+            repo_id=payload.repo_id,
+            model_context_window=model_context_window,
+            reserved_output_tokens=max(1024, int(model_context_window * 0.10)),
+            tool_overhead_tokens=0,
+            base_prompt="",
+            operational_prompt=operational_prompt,
+            purpose="chat",
+        )
+        assembled = await assembler.build(context_request)
+        system_prompt = assembled.system_prompt
+    except Exception as exc:
+        logger.warning("Protocol context assembly failed, using fallback: %s", exc)
+        system_prompt = (
+            "You are Cortex, a helpful AI assistant. Answer the user's question using the provided context. "
+            "Be concise and cite sources. If the context doesn't contain enough info, say so."
+        )
 
     try:
         messages = [
-            LLMMessage(
-                role="system",
-                content=(
-                    "You are Cortex, a helpful AI assistant. Answer the user's question using the provided context. "
-                    "Be concise and cite sources. If the context doesn't contain enough info, say so."
-                ),
-            ),
-            LLMMessage(role="user", content=f"Context:\n{context}\n\nQuestion: {payload.query}"),
+            LLMMessage(role="system", content=system_prompt),
+            LLMMessage(role="user", content=payload.query),
         ]
         response = await llm_manager.chat(messages, max_tokens=1024, temperature=0.3)
         answer = response.content

@@ -201,6 +201,8 @@ class AgentRunManager:
                 user=agent.user if hasattr(agent, "user") else None,
                 registry=registry,
                 policy=policy,
+                model=agent.model_id,
+                db=self.db,
             ):
                 # Persist AgentStep for tool call-related events
                 from backend.app.agents.events import AgentMessage as EvAgentMessage

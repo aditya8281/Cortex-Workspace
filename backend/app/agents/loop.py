@@ -45,7 +45,12 @@ from backend.app.agents.stall import StallDetector
 from backend.app.agents.tools.policy import ToolPolicy
 from backend.app.agents.tools.registry import ToolRegistry
 from backend.app.agents.verifier import verify_completion
+from backend.app.services.intelligence.llm.manager import llm_manager
 from backend.app.services.intelligence.llm.provider import LLMMessage
+from backend.app.services.memory.assembly import ContextAssemblyService
+from backend.app.services.memory.protocol import ContextRequest
+from backend.app.services.memory.providers import build_default_providers
+from backend.app.db.session import SessionLocal
 
 logger = logging.getLogger(__name__)
 
@@ -108,7 +113,7 @@ from backend.app.core.config import settings
 MAX_ITERATIONS = settings.AGENT_MAX_ITERATIONS
 COMPACTION_THRESHOLD = settings.AGENT_COMPACTION_THRESHOLD
 DEFAULT_CONTEXT_WINDOW = settings.AGENT_DEFAULT_CONTEXT_WINDOW
-_SYSTEM_PROMPT = settings.AGENT_PROTOCOL_PROMPT
+_SYSTEM_PROMPT = settings.AGENT_PROTOCOL_PROMPT  # fallback if protocol unavailable
 
 
 async def agent_loop(
@@ -120,6 +125,7 @@ async def agent_loop(
     model: str = "default",
     max_iterations: int = MAX_ITERATIONS,
     llm_chat: Any = None,
+    db: Any = None,  # Optional DB session for protocol context
 ) -> AsyncGenerator[AgentEvent, None]:
     """Single streaming agent loop.
 
@@ -133,6 +139,7 @@ async def agent_loop(
         max_iterations: Maximum loop iterations before forcing answer.
         llm_chat: Async chat function (e.g., llm_manager.chat). If None,
                   imports llm_manager internally.
+        db: Optional database session for protocol context assembly.
 
     Yields:
         AgentEvent instances: AgentMessage, ToolCall, ToolResult, ToolDenied,
@@ -140,9 +147,11 @@ async def agent_loop(
     """
     # Resolve LLM chat function
     if llm_chat is None:
-        from backend.app.services.intelligence.llm.manager import llm_manager
-
         llm_chat = llm_manager.chat
+
+    # Resolve model and context window
+    resolved_model = await llm_manager.resolve_model_id(model)
+    model_context_window = await llm_manager.resolve_context_window(resolved_model, db=db)
 
     # 1. Classify intent
     intent = classify_intent(message)
@@ -155,13 +164,33 @@ async def agent_loop(
 
     yield Thinking(text=f"Classified intent: {intent}")
 
-    # Admin and continuation currently also go through the loop
-    # (admin-specific fast path could be added later)
-
     # 2. Initialize stall detector
     stall_detector = StallDetector()
 
-    # 3. Build conversation history
+    # 3. Build protocol context (profile, preferences, memories for agent purpose)
+    try:
+        assembler = ContextAssemblyService(build_default_providers("agent"))
+        context_request = ContextRequest(
+            session_factory=SessionLocal,
+            user_id=user.id,
+            user_message=message,
+            conversation_id=None,  # agent runs don't have a conversation_id in the same way
+            model_context_window=model_context_window,
+            reserved_output_tokens=max(2048, int(model_context_window * 0.10)),
+            tool_overhead_tokens=0,  # tool rules added as operational prompt below
+            base_prompt=_SYSTEM_PROMPT,
+            operational_prompt="",
+            purpose="agent",
+        )
+        assembled = await assembler.build(context_request)
+        system_prompt = assembled.system_prompt
+        remaining_tokens = assembled.remaining_tokens
+    except Exception as exc:
+        logger.warning("Protocol context assembly failed, using fallback: %s", exc)
+        system_prompt = _SYSTEM_PROMPT
+        remaining_tokens = DEFAULT_CONTEXT_WINDOW
+
+    # 4. Build conversation history
     history: list[dict[str, str]] = [
         {"role": "user", "content": message},
     ]
@@ -170,7 +199,7 @@ async def agent_loop(
     iteration = 0
     tool_calls_summary: list[dict[str, Any]] = []
 
-    # 4. Main streaming loop
+    # 5. Main streaming loop
     while iteration < max_iterations:
         iteration += 1
 
@@ -181,9 +210,9 @@ async def agent_loop(
             history.append({"role": "user", "content": forced_prompt})
             stall_detector.reset()
 
-        # Build messages for LLM
+        # Build messages for LLM - start with protocol system prompt
         llm_messages = [
-            LLMMessage(role="system", content=_SYSTEM_PROMPT),
+            LLMMessage(role="system", content=system_prompt),
         ]
 
         # Add contexts: tool schemas as a description of available tools
@@ -191,15 +220,15 @@ async def agent_loop(
         if tool_info:
             llm_messages.append(LLMMessage(role="system", content=f"Available tools:\n{tool_info}"))
 
-        # Add conversation history
+        # Add conversation history (limited by remaining tokens from protocol budget)
         for entry in history:
             llm_messages.append(LLMMessage(role=entry["role"], content=entry["content"]))
 
         # Check compaction need
         token_est = estimate_token_count(history, approx_chars_per_token=4.0)
-        if token_est > int(DEFAULT_CONTEXT_WINDOW * COMPACTION_THRESHOLD):
+        if token_est > int(remaining_tokens * COMPACTION_THRESHOLD):
             yield Thinking(text=f"Context at ~{token_est} tokens — compacting")
-            summary = await compact_context(history, llm_chat=llm_chat, model=model)
+            summary = await compact_context(history, llm_chat=llm_chat, model=resolved_model)
             yield Compaction(summary=summary)
             # Replace history with compacted version
             # Preserve the original user message so the LLM knows its task
@@ -216,7 +245,7 @@ async def agent_loop(
             # Call LLM
             response = await llm_chat(
                 messages=llm_messages,
-                model=model,
+                model=resolved_model,
                 max_tokens=8192,
             )
 
@@ -323,7 +352,7 @@ async def agent_loop(
             yield AgentMessage(text="I encountered an error while processing your request. Please try again.")
             break
 
-    # 5. Verify completion
+    # 6. Verify completion
     final_response = history[-1].get("content", "") if history else ""
     verdict = await verify_completion(
         original_message=message,
@@ -332,7 +361,7 @@ async def agent_loop(
         llm_chat=llm_chat,
     )
 
-    # 6. Emit Done
+    # 7. Emit Done
     yield Done(
         summary=verdict.summary or f"Completed after {iteration} iterations",
         status="completed" if verdict.complete else ("failed" if iteration < max_iterations else "incomplete"),

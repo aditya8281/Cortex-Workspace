@@ -44,14 +44,29 @@ class RAGPipeline:
         max_tokens: int = MAX_CONTEXT_TOKENS,
         max_results: int = MAX_CONTEXT_RESULTS,
         user_id: int | None = None,
+        repo_ids: list[int] | None = None,
     ) -> RAGContext:
-        results = self._retrieval.retrieve(
-            query=query,
-            repo_id=repo_id,
-            limit=max_results,
-            sources=["vector", "fulltext"],
-            user_id=user_id,
-        )
+        if repo_ids is None:
+            results = self._retrieval.retrieve(
+                query=query,
+                repo_id=repo_id,
+                limit=max_results,
+                sources=["vector", "fulltext"],
+                user_id=user_id,
+            )
+        else:
+            results = []
+            for scoped_repo_id in repo_ids:
+                results.extend(
+                    self._retrieval.retrieve(
+                        query=query,
+                        repo_id=scoped_repo_id,
+                        limit=max_results,
+                        sources=["vector", "fulltext"],
+                        user_id=user_id,
+                    )
+                )
+            results = sorted(results, key=lambda result: result.score, reverse=True)[:max_results]
 
         formatted_parts = []
         total_tokens = 0
@@ -92,10 +107,16 @@ class RAGPipeline:
         user_message: str,
         repo_id: int | None = None,
         max_history_tokens: int = 28000,
+        *,
+        user_id: int | None = None,
     ) -> list[dict]:
-        context = self.retrieve_context(user_message, repo_id)
+        context = self.retrieve_context(user_message, repo_id, user_id=user_id)
 
-        history = self._conv_service.get_context_messages(conversation_id, max_tokens=max_history_tokens)
+        history = self._conv_service.get_context_messages(
+            conversation_id,
+            max_tokens=max_history_tokens,
+            user_id=user_id,
+        )
 
         messages = []
 
@@ -121,7 +142,11 @@ class RAGPipeline:
         conversation_id: int,
         user_id: int | None = None,
     ) -> list[str]:
-        messages = self._conv_service.get_messages(conversation_id, limit=20)
+        messages = self._conv_service.get_messages(
+            conversation_id,
+            limit=20,
+            user_id=user_id,
+        )
         if len(messages) < 4:
             return []
 
@@ -136,6 +161,9 @@ class RAGPipeline:
                     facts.append(fact)
 
         return facts[:5]
+
+    # build_messages removed - no callers per inventory. User-facing prompt assembly
+    # now uses the Memory Context Protocol via ContextAssemblyService.
 
 
 def get_rag_pipeline(db: Session) -> RAGPipeline:
