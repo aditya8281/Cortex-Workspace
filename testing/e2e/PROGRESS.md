@@ -38,6 +38,10 @@ token refresh + CSRF), `memlib.py` (conversation/SSE + DB snapshot helpers),
 | Frontend: chat sends + renders agent reply | Yes | Yes | Pass |
 | Memory domain full sweep (9 phases, ~120 calls) | Yes | — | Pass (exit 0) |
 | File lifecycle (index → retrieve → vault upload → delete) | Yes | Yes | Pass 11/11 |
+| PDF ingestion (multi-page, parse → chunk → embed → retrieve) | Yes | — | Pass |
+| Tool approval flow (request → approve → execute) | Yes | Yes | Pass 10/10 |
+| Conversation cancel mid-generation | Yes | Yes | Pass |
+| Document ownership isolation (two accounts) | Yes | — | Pass 5/5 |
 | Agents / tools / planning / workflows / models / notifications / privacy / users | Yes | — | Pass 48/48 |
 | Awareness / errors / hypothesis / privacy / profile / sync / confidence / working memory | Yes | — | Pass 76/76 |
 | Agent runs (start → steps → complete → notify) | Yes | Yes | Pass |
@@ -88,7 +92,11 @@ token refresh + CSRF), `memlib.py` (conversation/SSE + DB snapshot helpers),
 | 38 | Search returns relevant documents | Every query returned the same documents (scores were RRF rank positions: 0.0164, 0.0161 …) and the agent cited them for unrelated questions | No similarity floor, and the reported score was a rank, not a relevance | Vector hits below `RAG_MIN_VECTOR_SCORE` (0.5) are dropped; the score now reflects relevance (0.755 for a match, nothing for an unrelated query) |
 | 39 | The agent keeps its instructions | The agent refused tool calls ("I cannot access real-time data") and ignored memory — while the same prompt called the tool when sent directly | The context window came from the catalog's family default (4096) instead of the model's real window (40960) → budget `4096−2048−5959 < 0` → **the assembler returned an empty system prompt**: no personality, no tool rules, no memory | Window resolution now prefers the provider's live value; the budget always reserves room for the protocol prompt; the assembler never returns an empty prompt |
 | 40 | Past conversations don't teach the agent to refuse | Each refusal was summarised ("the assistant explained that it could not access real-time data") and injected back as context — a self-reinforcing loop | The summarizer summarised **both** roles | Summaries are built from the user's turns only |
-| 41 | The user's own statements win | A retrieved document ("vector_db: Qdrant") overrode the user's stated memory ("CockroachDB for the Orion project") | Retrieved content came last in the prompt and preferences were not ranked by relevance | User memory renders last, an explicit precedence rule was added, and preferences are ranked by overlap with the current question |
+| 41 | The user's own statements win | A retrieved document ("vector_db: Qdrant") overrode the user's stated memory ("CockroachDB for the Orion project") | Retrieved content came last in the prompt and preferences were not ranked by relevance | User memory renders last, an explicit precedence rule was added, preferences are ranked by overlap with the question, and the RAG block states it is background material — not the user's own choices |
+| 42 | Documents (PDF, DOCX, text) can be ingested | The document indexer was **dead code** — nothing called it, so only source-code files were ever indexed. A folder of PDFs indexed to "0 files" with no error | The orchestrator that routes non-code files to the document indexer had no callers | The repo index task now indexes non-code files through the document indexer; a multi-page PDF is parsed, chunked, embedded and retrieved (verified: all 3 pages come back) |
+| 43 | Indexed documents belong to their owner | Documents had **no owner** — the payload carried none and retrieval queried the whole `cortex_docs` collection | `documents` had no `user_id` column | Added `documents.user_id` (+ migration with a repo-path backfill); both the vector and the fulltext document search filter by owner |
+| 44 | Repo status reflects what was indexed | Status showed `total_files: 0` for a repo full of documents | The status only counted code chunks | Status now counts documents and chunks and reports `documents_indexed` / `document_chunks` |
+| 45 | The harness can test two users at once | "User A" was silently logged in as user B — the shared cookie file made both identities the same account, which hid a real leak and faked one | `session()` loaded one shared cookie file for every caller | `session_for(username, password)` gives each account an isolated jar; the isolation suites now use it |
 
 ## Verified working (evidence)
 
@@ -112,7 +120,7 @@ token refresh + CSRF), `memlib.py` (conversation/SSE + DB snapshot helpers),
 
 ## Not yet verified
 
-- Notifications: backend API works (list/read-all verified), but there is no frontend page (`/notifications` → 404) and no route in `frontend/src/app/`.
 - Model download flow end-to-end — only the queue/list/history/cancel plumbing was exercised; no multi-GB download was started.
-- Multi-page PDF ingestion — the indexer handled TXT/MD/CSV/JSON in the fixtures; a generated PDF was not produced in this environment.
-- The delegated sub-agents were repeatedly killed by an upstream provider 429, so their sweeps were replaced by the scripts in `testing/e2e/` (t10, t23, t24).
+- WebSocket channel (`/api/v1/auth/ws-token` + socket) — the token endpoint is exercised; a live socket session was not.
+- Vault upload of a PDF (the vault stores encrypted bytes; the PDF path was exercised through the repo indexer).
+- The delegated sub-agents were repeatedly killed by an upstream provider 429, so their sweeps were replaced by the scripts in `testing/e2e/` (t10, t23, t24, t25).
