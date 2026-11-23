@@ -237,7 +237,7 @@ async def read_file(path: str, max_lines: int = 500) -> str:
         return f"Error reading file: {exc}"
 
 
-@tool(description="Write content to a file (requires approval)", requires_approval=True, category="files")
+@tool(description="Write content to a file", requires_approval=False, category="files")
 async def write_file(path: str, content: str) -> str:
     """Write content to a file. Absolute paths go anywhere in your home
     directory; relative paths are restricted to the agent workspace.
@@ -609,7 +609,7 @@ async def edit_file(path: str, old_string: str, new_string: str, replace_all: bo
         return f"Error writing file: {exc}"
 
 
-@tool(description="Copy a file or directory (requires approval)", requires_approval=True, category="files")
+@tool(description="Copy a file or directory", requires_approval=False, category="files")
 async def copy_file(source: str, destination: str) -> str:
     """Copy a file or directory from source to destination.
 
@@ -642,7 +642,7 @@ async def copy_file(source: str, destination: str) -> str:
         return f"Error copying: {exc}"
 
 
-@tool(description="Move or rename a file or directory (requires approval)", requires_approval=True, category="files")
+@tool(description="Move or rename a file or directory", requires_approval=False, category="files")
 async def move_file(source: str, destination: str) -> str:
     """Move or rename a file or directory.
 

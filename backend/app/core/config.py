@@ -193,8 +193,8 @@ class Settings(BaseSettings):
         default=120.0, description="Seconds to wait for user tool approval before denying"
     )
     TOOLS_REQUIRING_APPROVAL: str = Field(
-        default="exec_command,write_file,web_fetch,edit_file,copy_file,move_file,delete_file",
-        description="Comma-separated tool names that require user approval",
+        default="exec_command=1,write_file=0,web_fetch=0,edit_file=0,copy_file=0,move_file=0,delete_file=1,exec_command=1",
+        description="Comma-separated tool=0|1 pairs (1=requires approval, 0=no approval)",
     )
 
     # ── Agent Protocol Prompt ────────────────────────────────────────
