@@ -129,12 +129,21 @@ class EpisodicMemoryService:
         return True
 
     def search_content(self, user_id: int, query: str, limit: int = 10) -> list[EpisodicMemory]:
-        """Fulltext search across episodic memory content (ILIKE)."""
+        """Search episodic memory content.
+
+        Every word of the query must appear, but not necessarily next to each
+        other: a raw substring match missed "payment service production" in
+        "deployed the payment service to production on friday".
+        """
+        terms = [term for term in query.split() if len(term) > 1]
+        filters = [EpisodicMemory.content.ilike(f"%{term}%") for term in terms] or [
+            EpisodicMemory.content.ilike(f"%{query}%")
+        ]
         return (
             self.db.query(EpisodicMemory)
             .filter(
                 EpisodicMemory.user_id == user_id,
-                EpisodicMemory.content.ilike(f"%{query}%"),
+                *filters,
             )
             .order_by(
                 desc(EpisodicMemory.importance),

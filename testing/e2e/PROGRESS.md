@@ -35,7 +35,7 @@ token refresh + CSRF), `memlib.py` (conversation/SSE + DB snapshot helpers),
 | Frontend: all 25 routes load, no 4xx/5xx | — | Yes | Pass |
 | Frontend: Memory page (list/search/delete) | Yes | Yes | Pass |
 | Frontend: chat sends + renders agent reply | Yes | Yes | Pass |
-| Memory domain full sweep (endpoints) | Yes | — | Delegated, in progress |
+| Memory domain full sweep (9 phases, ~120 calls) | Yes | — | Pass (exit 0) |
 | Knowledge / RAG / file lifecycle | Yes | — | Delegated, in progress |
 | Agents / models / downloads / privacy | Yes | — | Delegated, in progress |
 
@@ -65,6 +65,11 @@ token refresh + CSRF), `memlib.py` (conversation/SSE + DB snapshot helpers),
 | 20 | Execution Tool Registry panel works | 404 `/execution/tools/list` | Wrong path | → `/tools/list` |
 | 21 | Project scan works | 422 on `/awareness/project/scan` | Endpoint requires `project_path`; frontend sent none | Frontend passes the user's `storage_root`; button scans the typed path |
 | 22 | Memory page exists | `/memory` was a "Coming soon" placeholder although the whole memory API existed | Page never built | Real page: long-term facts, learned preferences, episodes, search, delete |
+| 23 | Unknown long-term-memory category is a 4xx | `POST /memory/long-term-memory` with `category=architecture` → **500** + connection reset | Service raised a bare `ValueError`; the endpoint never validated it | Category validated with `Literal[...]` → 422 naming the allowed values |
+| 24 | Memory graph endpoints work | `GET /memory/graph/node/{id}/connections` → **500**; `/memory/graph/path/...` → 500 | Handlers returned ORM `MemoryNode` rows inside a plain dict → not serializable | Serialize via `MemoryNodeResponse` |
+| 25 | Memory graph stays inside the caller's graph | `/graph/node/{id}/connections` and `/graph/path/...` traversed every user's nodes | Service walked the graph without an owner filter | `get_connections`/`find_path` accept `user_id` and filter edges/nodes by owner |
+| 26 | Creating an edge with unknown nodes is a 4xx | `POST /memory/graph/edge` → **500** + connection reset | No existence check → foreign-key violation | Endpoint verifies both nodes exist and belong to the caller → 404 |
+| 27 | Memory search finds memories by natural query | `GET /memory/episodic/search?query=payment service production` missed *"deployed the payment service **to** production"* | Raw substring `ILIKE` of the whole query | Token-AND matching in episodic + semantic search |
 
 ## Verified working (evidence)
 
@@ -88,6 +93,6 @@ token refresh + CSRF), `memlib.py` (conversation/SSE + DB snapshot helpers),
 ## Not yet verified
 
 - Notifications: backend API exists, no frontend page (`/notifications` → 404) and no route in `frontend/src/app/`.
-- Full endpoint sweep of the memory / knowledge-RAG / agents-models-privacy domains (delegated agents were killed by an upstream provider 429).
-- Vault file lifecycle end-to-end (upload → preview → rename → move → delete on disk) — delegated, not confirmed.
+- Knowledge / RAG / file lifecycle end-to-end (upload → parse → chunk → embed → vector → retrieve → delete) — delegated, not confirmed.
+- Agents / models / downloads / privacy endpoint sweep — delegated, not confirmed.
 - Model download flow end-to-end (only queue/list plumbing was exercised).

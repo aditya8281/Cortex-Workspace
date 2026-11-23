@@ -44,9 +44,12 @@ class MemoryGraphService:
         self.db.refresh(node)
         return node
 
-    def get_node(self, node_id: int) -> MemoryNode | None:
-        """Get a node by ID."""
-        return self.db.query(MemoryNode).filter(MemoryNode.id == node_id).first()
+    def get_node(self, node_id: int, user_id: int | None = None) -> MemoryNode | None:
+        """Get a node by ID, optionally restricted to one owner."""
+        query = self.db.query(MemoryNode).filter(MemoryNode.id == node_id)
+        if user_id is not None:
+            query = query.filter(MemoryNode.user_id == user_id)
+        return query.first()
 
     def get_user_nodes(self, user_id: int, memory_type: str | None = None, limit: int = 100) -> list[MemoryNode]:
         """Get all nodes for a user, optionally filtered by type."""
@@ -160,8 +163,11 @@ class MemoryGraphService:
 
     # --- Traversal Operations ---
 
-    def get_connections(self, node_id: int, depth: int = 1) -> list[MemoryNode]:
-        """Get all connected nodes up to N hops away (BFS)."""
+    def get_connections(self, node_id: int, depth: int = 1, user_id: int | None = None) -> list[MemoryNode]:
+        """Get all connected nodes up to N hops away (BFS).
+
+        When *user_id* is given the walk stays inside that user's graph.
+        """
         visited: set[int] = {node_id}
         result: list[MemoryNode] = []
         queue: deque[tuple[int, int]] = deque([(node_id, 0)])
@@ -171,27 +177,40 @@ class MemoryGraphService:
             if current_depth >= depth:
                 continue
 
-            edges = (
-                self.db.query(MemoryEdge)
-                .filter((MemoryEdge.source_id == current_id) | (MemoryEdge.target_id == current_id))
-                .all()
+            edge_query = self.db.query(MemoryEdge).filter(
+                (MemoryEdge.source_id == current_id) | (MemoryEdge.target_id == current_id)
             )
+            if user_id is not None:
+                # Edges have no owner of their own — keep only those whose
+                # endpoints belong to this user.
+                owned = self.db.query(MemoryNode.id).filter(MemoryNode.user_id == user_id)
+                edge_query = edge_query.filter(
+                    MemoryEdge.source_id.in_(owned),
+                    MemoryEdge.target_id.in_(owned),
+                )
+            edges = edge_query.all()
 
             for edge in edges:
                 neighbor_id = edge.target_id if edge.source_id == current_id else edge.source_id
                 if neighbor_id not in visited:
                     visited.add(neighbor_id)
-                    node = self.get_node(neighbor_id)
+                    node = self.get_node(neighbor_id, user_id=user_id)
                     if node:
                         result.append(node)
                         queue.append((neighbor_id, current_depth + 1))
 
         return result
 
-    def find_path(self, source_id: int, target_id: int, max_depth: int = 5) -> list[MemoryNode] | None:
+    def find_path(
+        self,
+        source_id: int,
+        target_id: int,
+        max_depth: int = 5,
+        user_id: int | None = None,
+    ) -> list[MemoryNode] | None:
         """Find shortest path between two nodes using BFS."""
         if source_id == target_id:
-            node = self.get_node(source_id)
+            node = self.get_node(source_id, user_id=user_id)
             return [node] if node else None
 
         visited: set[int] = {source_id}
@@ -202,11 +221,16 @@ class MemoryGraphService:
             if len(path) > max_depth:
                 continue
 
-            edges = (
-                self.db.query(MemoryEdge)
-                .filter((MemoryEdge.source_id == current_id) | (MemoryEdge.target_id == current_id))
-                .all()
+            edge_query = self.db.query(MemoryEdge).filter(
+                (MemoryEdge.source_id == current_id) | (MemoryEdge.target_id == current_id)
             )
+            if user_id is not None:
+                owned = self.db.query(MemoryNode.id).filter(MemoryNode.user_id == user_id)
+                edge_query = edge_query.filter(
+                    MemoryEdge.source_id.in_(owned),
+                    MemoryEdge.target_id.in_(owned),
+                )
+            edges = edge_query.all()
 
             for edge in edges:
                 neighbor_id = edge.target_id if edge.source_id == current_id else edge.source_id
@@ -215,7 +239,7 @@ class MemoryGraphService:
                     full_path = path + [neighbor_id]
                     nodes = []
                     for nid in full_path:
-                        node = self.get_node(nid)
+                        node = self.get_node(nid, user_id=user_id)
                         if node:
                             nodes.append(node)
                     return nodes

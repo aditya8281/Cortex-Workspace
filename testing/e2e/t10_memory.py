@@ -9,10 +9,22 @@ from __future__ import annotations
 import json
 import os
 import sys
+import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from client import call, session  # noqa: E402
+from client import call as _call  # noqa: E402
+from client import session  # noqa: E402
+
+
+def call(*a, **kw):
+    """Call the API, waiting out the global rate limit on bursts."""
+    for attempt in range(6):
+        r = _call(*a, **kw)
+        if r.status_code != 429 or attempt == 5:
+            return r
+        time.sleep(12)
+    return r
 
 S = session()
 RESULTS: list[tuple] = []
@@ -25,7 +37,8 @@ OTHER_USER_ID = 1  # a user id that is definitely NOT 14
 
 def rec(ep, method, path, status, persisted, note=""):
     RESULTS.append((ep, method, path, status, persisted, note))
-    flag = "!!" if status and status >= 500 else ("~~" if persisted == "no" else "  ")
+    server_error = isinstance(status, int) and status >= 500
+    flag = "!!" if server_error else ("~~" if persisted == "no" else "  ")
     print(f"{flag} {status} {method:6s} {path:58s} persist={persisted} {note}")
 
 
@@ -65,20 +78,20 @@ def phase_crud():
 
     # --- /memory GET list ---
     r = call("GET", "/memory", S, params={"limit": 50})
-    d = check("memory", "GET", "/memory", r, "yes" if MARK in json.dumps(d) else "no",
+    d = check("memory", "GET", "/memory", r, "yes" if MARK in r.text else "no",
               "list contains marker")
 
     # --- /memory GET one ---
     if eid:
         r = call("GET", f"/memory/{eid}", S)
         d = check("memory", "GET", f"/memory/{eid}", r,
-                  "yes" if MARK in json.dumps(d) else "no", "get by id")
+                  "yes" if MARK in r.text else "no", "get by id")
 
         # --- /memory PUT (update) ---
         r = call("PUT", f"/memory/{eid}", S, json_body={"title": f"{MARK} updated title",
                                                         "content": f"{MARK} updated content about kubernetes"})
         d = check("memory", "PUT", f"/memory/{eid}", r,
-                  "yes" if "updated" in json.dumps(d) else "no", "update")
+                  "yes" if "updated" in r.text else "no", "update")
 
     # --- invalid: missing title ---
     r = call("POST", "/memory", S, json_body={"content": "no title here"})
@@ -121,25 +134,25 @@ def phase_crud():
         "importance": 0.8,
     }
     r = call("POST", "/memory/episodic", S, json_body=epbody)
-    d = check("episodic", "POST", "/memory/episodic", r, "yes" if MARK in json.dumps(d) else "no")
+    d = check("episodic", "POST", "/memory/episodic", r, "yes" if MARK in r.text else "no")
     epid = d.get("id") if isinstance(d, dict) else None
 
     r = call("GET", "/memory/episodic", S, params={"limit": 50})
-    d = check("episodic", "GET", "/memory/episodic", r, "yes" if MARK in json.dumps(d) else "no")
+    d = check("episodic", "GET", "/memory/episodic", r, "yes" if MARK in r.text else "no")
 
     if epid:
         r = call("GET", f"/memory/episodic/{epid}", S)
         d = check("episodic", "GET", f"/memory/episodic/{epid}", r,
-                  "yes" if MARK in json.dumps(d) else "no")
+                  "yes" if MARK in r.text else "no")
         r = call("PATCH", f"/memory/episodic/{epid}", S,
                  json_body={"emotion": "relieved", "importance": 0.95})
         d = check("episodic", "PATCH", f"/memory/episodic/{epid}", r,
-                  "yes" if d.get("emotion") == "relieved" else "no", "patch emotion")
+                  "yes" if j(r).get("emotion") == "relieved" else "no", "patch emotion")
 
     # episodic search — needs to actually FIND it
     r = call("GET", "/memory/episodic/search", S, params={"query": "payment service production"})
     d = check("episodic", "GET", "/memory/episodic/search", r,
-              "yes" if MARK in json.dumps(d) else "no", f"count={d.get('count')}")
+              "yes" if MARK in r.text else "no", f"count={j(r).get('count')}")
 
     r = call("POST", "/memory/episodic", S, json_body={"content": ""})
     rec("episodic", "POST", "/memory/episodic(invalid)", r.status_code, "n/a", "empty content")
@@ -158,11 +171,11 @@ def phase_crud():
         "source": "runbook",
     }
     r = call("POST", "/memory/semantic", S, json_body=sembody)
-    d = check("semantic", "POST", "/memory/semantic", r, "yes" if MARK in json.dumps(d) else "no")
+    d = check("semantic", "POST", "/memory/semantic", r, "yes" if MARK in r.text else "no")
     semid = d.get("id") if isinstance(d, dict) else None
 
     r = call("GET", "/memory/semantic", S, params={"limit": 50})
-    d = check("semantic", "GET", "/memory/semantic", r, "yes" if MARK in json.dumps(d) else "no")
+    d = check("semantic", "GET", "/memory/semantic", r, "yes" if MARK in r.text else "no")
 
     r = call("GET", "/memory/semantic/categories", S)
     d = check("semantic", "GET", "/memory/semantic/categories", r,
@@ -173,14 +186,14 @@ def phase_crud():
     if semid:
         r = call("GET", f"/memory/semantic/{semid}", S)
         d = check("semantic", "GET", f"/memory/semantic/{semid}", r,
-                  "yes" if MARK in json.dumps(d) else "no")
+                  "yes" if MARK in r.text else "no")
         r = call("PATCH", f"/memory/semantic/{semid}", S, json_body={"category": "rule"})
         d = check("semantic", "PATCH", f"/memory/semantic/{semid}", r,
-                  "yes" if d.get("category") == "rule" else "no", "patch category")
+                  "yes" if j(r).get("category") == "rule" else "no", "patch category")
 
     r = call("GET", "/memory/semantic/search", S, params={"query": "postgres cluster port"})
     d = check("semantic", "GET", "/memory/semantic/search", r,
-              "yes" if MARK in json.dumps(d) else "no", f"count={d.get('count')}")
+              "yes" if MARK in r.text else "no", f"count={j(r).get('count')}")
 
     r = call("POST", "/memory/semantic", S, json_body={"content": "x", "category": 12345})
     rec("semantic", "POST", "/memory/semantic(invalid)", r.status_code, "n/a", "wrong type category")
@@ -194,7 +207,7 @@ def phase_crud():
 
     # --- /long-term-memory ---
     ltm = {
-        "category": "architecture",
+        "category": "fact",
         "title": f"{MARK} decision record",
         "content": f"{MARK} we chose Postgres over MongoDB for durability",
         "source": "adr-001",
@@ -205,19 +218,19 @@ def phase_crud():
     ltm_id = d.get("id") if isinstance(d, dict) else None
 
     r = call("GET", "/memory/long-term-memory", S)
-    d = check("ltm", "GET", "/memory/long-term-memory", r, "yes" if MARK in json.dumps(d) else "no")
-    r = call("GET", "/memory/long-term-memory", S, params={"category": "architecture"})
+    d = check("ltm", "GET", "/memory/long-term-memory", r, "yes" if MARK in r.text else "no")
+    r = call("GET", "/memory/long-term-memory", S, params={"category": "fact"})
     d = check("ltm", "GET", "/memory/long-term-memory?cat", r,
-              "yes" if MARK in json.dumps(d) else "no")
+              "yes" if MARK in r.text else "no")
     r = call("GET", "/memory/long-term-memory/stats", S)
-    d = check("ltm", "GET", "/memory/long-term-memory/stats", r, "yes" if d.get("total", 0) >= 1 else "no",
-              f"total={d.get('total')}")
+    d = check("ltm", "GET", "/memory/long-term-memory/stats", r, "yes" if j(r).get("total", 0) >= 1 else "no",
+              f"total={j(r).get('total')}")
 
     if ltm_id:
         r = call("POST", f"/memory/long-term-memory/{ltm_id}/reinforce", S)
         d = check("ltm", "POST", f"/memory/long-term-memory/{ltm_id}/reinforce", r,
-                  "yes" if isinstance(d.get("confidence"), (int, float)) and d["confidence"] > 0 else "no",
-                  f"confidence={d.get('confidence')}")
+                  "yes" if isinstance(j(r).get("confidence"), (int, float)) and j(r)["confidence"] > 0 else "no",
+                  f"confidence={j(r).get('confidence')}")
 
     r = call("POST", "/memory/long-term-memory", S, json_body={"title": "no category"})
     rec("ltm", "POST", "/memory/long-term-memory(invalid)", r.status_code, "n/a", "missing category")
@@ -238,44 +251,44 @@ def phase_working():
     r = call("POST", "/memory/working", S, json_body={
         "session_id": sid, "content": f"{MARK} user is debugging the qdrant reindex",
         "slot": "active", "priority": 70})
-    d = check("working", "POST", "/memory/working", r, "yes" if MARK in json.dumps(d) else "no")
+    d = check("working", "POST", "/memory/working", r, "yes" if MARK in r.text else "no")
     wid = d.get("id") if isinstance(d, dict) else None
 
     r = call("POST", "/memory/working", S, json_body={
         "session_id": sid, "content": f"{MARK} buffer item about redis eviction policy",
         "slot": "buffer", "priority": 10})
-    d2 = check("working", "POST", "/memory/working(buffer)", r, "yes" if MARK in json.dumps(d2) else "no")
+    d2 = check("working", "POST", "/memory/working(buffer)", r, "yes" if MARK in r.text else "no")
     wid2 = d2.get("id") if isinstance(d2, dict) else None
 
     r = call("GET", "/memory/working", S, params={"session_id": sid})
-    d = check("working", "GET", "/memory/working", r, "yes" if MARK in json.dumps(d) else "no",
-              f"count={d.get('total')}")
+    d = check("working", "GET", "/memory/working", r, "yes" if MARK in r.text else "no",
+              f"count={j(r).get('total')}")
     r = call("GET", "/memory/working", S, params={"session_id": sid, "slot": "buffer"})
     d = check("working", "GET", "/memory/working?slot", r,
-              "yes" if all(i["slot"] == "buffer" for i in d.get("memories", [])) else "no")
+              "yes" if all(i["slot"] == "buffer" for i in (j(r).get("memories") or [])) else "no")
 
     r = call("GET", f"/memory/working/session/{sid}/summary", S)
     d = check("working", "GET", f"/memory/working/session/{sid}/summary", r,
-              "yes" if d.get("total_items", 0) >= 2 else "no", json.dumps(d))
+              "yes" if j(r).get("total_items", 0) >= 2 else "no", json.dumps(j(r)))
 
     if wid2:
         r = call("POST", f"/memory/working/{wid2}/promote", S)
         check("working", "POST", f"/memory/working/{wid2}/promote", r)
         r = call("GET", "/memory/working", S, params={"session_id": sid, "slot": "active"})
         d = check("working", "GET", "/memory/working (after promote)", r,
-                  "yes" if any(i["id"] == wid2 and i["slot"] == "active" for i in d.get("memories", [])) else "no")
+                  "yes" if any(i["id"] == wid2 and i["slot"] == "active" for i in (j(r).get("memories") or [])) else "no")
 
         r = call("POST", f"/memory/working/{wid2}/demote", S)
         check("working", "POST", f"/memory/working/{wid2}/demote", r)
         r = call("GET", "/memory/working", S, params={"session_id": sid, "slot": "buffer"})
         d = check("working", "GET", "/memory/working (after demote)", r,
-                  "yes" if any(i["id"] == wid2 and i["slot"] == "buffer" for i in d.get("memories", [])) else "no")
+                  "yes" if any(i["id"] == wid2 and i["slot"] == "buffer" for i in (j(r).get("memories") or [])) else "no")
 
         r = call("POST", f"/memory/working/{wid2}/archive", S)
         check("working", "POST", f"/memory/working/{wid2}/archive", r)
         r = call("GET", "/memory/working", S, params={"session_id": sid, "slot": "archive"})
         d = check("working", "GET", "/memory/working (after archive)", r,
-                  "yes" if any(i["id"] == wid2 and i["slot"] == "archive" for i in d.get("memories", [])) else "no")
+                  "yes" if any(i["id"] == wid2 and i["slot"] == "archive" for i in (j(r).get("memories") or [])) else "no")
 
     # invalid
     r = call("POST", "/memory/working", S, json_body={"session_id": sid})
@@ -300,7 +313,7 @@ def phase_working():
     d = check("working", "DELETE", f"/memory/working/session/{sid}", r, "yes")
     r = call("GET", "/memory/working", S, params={"session_id": sid})
     d = check("working", "GET", f"/memory/working (after clear)", r,
-              "yes" if d.get("total") == 0 else "no", f"total={d.get('total')}")
+              "yes" if j(r).get("total") == 0 else "no", f"total={j(r).get('total')}")
 
     # delete individual
     if wid:
@@ -316,18 +329,18 @@ def phase_working():
 def phase_graph(epid, semid):
     r = call("POST", "/memory/graph/node", S, json_body={
         "memory_type": "episodic", "memory_id": epid, "label": f"{MARK} epi node"})
-    d = check("graph", "POST", "/memory/graph/node", r, "yes" if MARK in json.dumps(d) else "no")
+    d = check("graph", "POST", "/memory/graph/node", r, "yes" if MARK in r.text else "no")
     n1 = d.get("id") if isinstance(d, dict) else None
 
     r = call("POST", "/memory/graph/node", S, json_body={
         "memory_type": "semantic", "memory_id": semid, "label": f"{MARK} sem node"})
-    d = check("graph", "POST", "/memory/graph/node(2)", r, "yes" if MARK in json.dumps(d) else "no")
+    d = check("graph", "POST", "/memory/graph/node(2)", r, "yes" if MARK in r.text else "no")
     n2 = d.get("id") if isinstance(d, dict) else None
 
     r = call("POST", "/memory/graph/node", S, json_body={
         "memory_type": "episodic", "memory_id": epid, "label": f"{MARK} dup node"})
     d = check("graph", "POST", "/memory/graph/node(dup)", r,
-              "yes" if d.get("id") == n1 else "no", f"idempotent id={d.get('id')} expected={n1}")
+              "yes" if j(r).get("id") == n1 else "no", f"idempotent id={j(r).get('id')} expected={n1}")
 
     r = call("POST", "/memory/graph/edge", S, json_body={
         "source_id": n1, "target_id": n2, "edge_type": "related_to", "weight": 0.6})
@@ -336,16 +349,16 @@ def phase_graph(epid, semid):
 
     r = call("GET", f"/memory/graph/node/{n1}/connections", S)
     d = check("graph", "GET", f"/memory/graph/node/{n1}/connections", r,
-              "yes" if len(d.get("connections", [])) >= 1 else "no",
-              f"conns={len(d.get('connections', []))}")
+              "yes" if len(j(r).get("connections") or []) >= 1 else "no",
+              f"conns={len(j(r).get('connections') or [])}")
 
     r = call("GET", f"/memory/graph/path/{n1}/{n2}", S)
     d = check("graph", "GET", f"/memory/graph/path/{n1}/{n2}", r,
-              "yes" if len(d.get("path", [])) >= 2 else "no", f"len={d.get('length')}")
+              "yes" if len(j(r).get("path") or []) >= 2 else "no", f"len={j(r).get('length')}")
 
     r = call("GET", "/memory/graph/stats", S)
-    d = check("graph", "GET", "/memory/graph/stats", r, "yes" if d.get("total_nodes", 0) >= 2 else "no",
-              f"nodes={d.get('total_nodes')} edges={d.get('total_edges')}")
+    d = check("graph", "GET", "/memory/graph/stats", r, "yes" if j(r).get("total_nodes", 0) >= 2 else "no",
+              f"nodes={j(r).get('total_nodes')} edges={j(r).get('total_edges')}")
 
     r = call("GET", "/memory/graph/strongest", S)
     d = check("graph", "GET", "/memory/graph/strongest", r,
@@ -354,7 +367,7 @@ def phase_graph(epid, semid):
     if eid:
         r = call("POST", f"/memory/graph/edge/{eid}/strengthen", S, params={"amount": 0.2})
         d = check("graph", "POST", f"/memory/graph/edge/{eid}/strengthen", r,
-                  "yes" if d.get("weight", 0) > 0.6 else "no", f"weight={d.get('weight')}")
+                  "yes" if j(r).get("weight", 0) > 0.6 else "no", f"weight={j(r).get('weight')}")
 
     # invalid cases
     r = call("POST", "/memory/graph/node", S, json_body={"memory_type": "bogus", "memory_id": 1, "label": "x"})
@@ -417,10 +430,10 @@ def phase_search(epid, semid):
     # cortex-search
     r = call("GET", "/memory/cortex-search", S, params={"query": "postgres port"})
     d = check("cortex-search", "GET", "/memory/cortex-search", r,
-              "yes" if MARK in json.dumps(d) else "no", f"count={d.get('count')}")
+              "yes" if MARK in r.text else "no", f"count={j(r).get('count')}")
     r = call("GET", "/memory/cortex-search", S, params={"query": MARK, "memory_type": "semantic"})
     d = check("cortex-search", "GET", "/memory/cortex-search?type", r,
-              "yes" if MARK in json.dumps(d) else "no", f"count={d.get('count')}")
+              "yes" if MARK in r.text else "no", f"count={j(r).get('count')}")
     r = call("GET", "/memory/cortex-search", S, params={"query": "x", "memory_type": "bogus"})
     rec("cortex-search", "GET", "/memory/cortex-search(invalid)", r.status_code, "n/a", "bad memory_type")
     if r.status_code >= 500:
@@ -430,7 +443,7 @@ def phase_search(epid, semid):
     d = check("cortex-search", "GET", "/memory/cortex-search/importance", r)
     r = call("GET", "/memory/cortex-search/recency", S)
     d = check("cortex-search", "GET", "/memory/cortex-search/recency", r,
-              "yes" if MARK in json.dumps(d) else "no")
+              "yes" if MARK in r.text else "no")
 
     # related needs a graph node for the memory
     r = call("GET", "/memory/cortex-search/related", S,
@@ -439,7 +452,7 @@ def phase_search(epid, semid):
     r = call("GET", "/memory/cortex-search/related", S,
              params={"memory_type": "episodic", "memory_id": 99999999})
     d = check("cortex-search", "GET", "/memory/cortex-search/related(missing)", r,
-              "yes" if d.get("count") == 0 else "no", f"count={d.get('count')}")
+              "yes" if j(r).get("count") == 0 else "no", f"count={j(r).get('count')}")
     r = call("GET", "/memory/cortex-search/related", S,
              params={"memory_type": "bogus", "memory_id": 1})
     rec("cortex-search", "GET", "/memory/cortex-search/related(invalid)", r.status_code, "n/a", "bad type")
@@ -453,12 +466,12 @@ def phase_ctx():
     body = {"kind": "style", "key": f"{MARK.lower()}_code_style", "value": "The user prefers dark vim themes"}
     r = call("PUT", "/memory/context/preferences", S, json_body=body)
     d = check("context", "PUT", "/memory/context/preferences", r,
-              "yes" if MARK.lower() in json.dumps(d) else "no", f"id={d.get('id')}")
+              "yes" if MARK.lower() in r.text else "no", f"id={j(r).get('id')}")
     pid = d.get("id") if isinstance(d, dict) else None
 
     r = call("GET", "/memory/context/preferences", S)
     d = check("context", "GET", "/memory/context/preferences", r,
-              "yes" if MARK.lower() in json.dumps(d) else "no")
+              "yes" if MARK.lower() in r.text else "no")
 
     # POST (per brief) — check whether it exists
     r = call("POST", "/memory/context/preferences", S, json_body=body)
@@ -470,12 +483,12 @@ def phase_ctx():
     if pid:
         r = call("PATCH", f"/memory/context/preferences/{pid}", S, json_body={"value": "updated value marker ZEBRAFISH2"})
         d = check("context", "PATCH", f"/memory/context/preferences/{pid}", r,
-                  "yes" if "updated value" in json.dumps(d) else "no")
+                  "yes" if "updated value" in r.text else "no")
         r = call("DELETE", f"/memory/context/preferences/{pid}", S)
         d = check("context", "DELETE", f"/memory/context/preferences/{pid}", r, "yes")
         r = call("GET", "/memory/context/preferences", S, params={"active_only": False})
         d = check("context", "GET", "/memory/context/preferences(incl inactive)", r,
-                  "yes" if any(p.get("id") == pid and p.get("is_active") is False for p in d) else "no",
+                  "yes" if any(p.get("id") == pid and p.get("is_active") is False for p in (j(r) or [])) else "no",
                   "soft-delete visible")
 
     r = call("PUT", "/memory/context/preferences", S, json_body={"kind": "bogus", "key": "k", "value": "v"})
@@ -542,8 +555,8 @@ def phase_iso():
     # find a row belonging to another user
     r = call("GET", "/memory/episodic", S, params={"limit": 100})
     d = j(r)
-    others = [m for m in d.get("memories", []) if m.get("user_id") != 14]
-    print(f"   (episodic rows visible to us: {len(d.get('memories', []))}, non-14: {len(others)})")
+    others = [m for m in (j(r).get("memories") or []) if m.get("user_id") != 14]
+    print(f"   (episodic rows visible to us: {len(j(r).get('memories') or [])}, non-14: {len(others)})")
     if others:
         oid = others[0]["id"]
         r = call("GET", f"/memory/episodic/{oid}", S)
@@ -594,7 +607,9 @@ def main():
         except SystemExit:
             raise
         except Exception as e:
+            import traceback
             print(f"!! PHASE {name} EXCEPTION: {type(e).__name__}: {e}")
+            traceback.print_exc()
             FAILURES.append(f"phase {name} exception: {e}")
 
     print("\n===== SUMMARY =====")

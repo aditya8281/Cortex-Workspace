@@ -78,8 +78,14 @@ def get_connections(
 ) -> dict:
     """Get all connected nodes up to N hops."""
     service = MemoryGraphService(db)
-    connections = service.get_connections(node_id, depth)
-    return {"node_id": node_id, "depth": depth, "connections": connections}
+    # Nodes are ORM rows — serialise them, and keep the walk inside the
+    # caller's own graph.
+    connections = service.get_connections(node_id, depth, user_id=current_user.id)
+    return {
+        "node_id": node_id,
+        "depth": depth,
+        "connections": [MemoryNodeResponse.model_validate(node).model_dump() for node in connections],
+    }
 
 
 @router.get("/path/{source_id}/{target_id}", response_model=dict[str, Any])
@@ -92,10 +98,13 @@ def find_path(
 ) -> dict:
     """Find shortest path between two nodes."""
     service = MemoryGraphService(db)
-    path = service.find_path(source_id, target_id, max_depth)
+    path = service.find_path(source_id, target_id, max_depth, user_id=current_user.id)
     if not path:
         raise HTTPException(status_code=404, detail="No path found")
-    return {"path": path, "length": len(path)}
+    return {
+        "path": [MemoryNodeResponse.model_validate(node).model_dump() for node in path],
+        "length": len(path),
+    }
 
 
 @router.post("/edge", response_model=MemoryEdgeResponse, status_code=201)
@@ -106,6 +115,11 @@ def create_edge(
 ) -> MemoryEdgeResponse:
     """Create an edge between two nodes."""
     service = MemoryGraphService(db)
+    # Both nodes must exist and belong to the caller. Without this the insert
+    # hit a foreign-key violation and surfaced as a 500.
+    for node_id in (data.source_id, data.target_id):
+        if service.get_node(node_id, user_id=current_user.id) is None:
+            raise HTTPException(status_code=404, detail=f"Node {node_id} not found")
     try:
         return MemoryEdgeResponse.model_validate(
             service.add_edge(

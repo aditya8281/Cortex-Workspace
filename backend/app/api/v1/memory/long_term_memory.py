@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import Literal
+
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
@@ -13,7 +15,9 @@ router = APIRouter()
 
 
 class CreateMemoryRequest(BaseModel):
-    category: str = Field(min_length=1, max_length=64)
+    # Validated here so an unknown category is a 422 naming the allowed
+    # values. The service raises a bare ValueError, which surfaced as a 500.
+    category: Literal["preference", "pattern", "correction", "fact", "context", "personality"]
     title: str = Field(min_length=1, max_length=256)
     content: str = Field(min_length=1, max_length=10000)
     source: str | None = Field(default=None, max_length=512)
