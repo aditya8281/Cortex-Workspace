@@ -73,6 +73,9 @@ token refresh + CSRF), `memlib.py` (conversation/SSE + DB snapshot helpers),
 | 28 | Vault file search works | `POST /privacy/vault/search` → **500** + connection reset | Endpoint returned a bare list; the response model declares `{"results": [...]}` | Wrap the results in the declared shape |
 | 29 | Repo status reports the chunk count | `total_chunks: 0` for a fully indexed repo | Indexer set the count to chunks *created this run*, so a re-index of unchanged files reset it | Count the repo's actual `code_chunks` rows |
 | 30 | Duplicate agent name is explained | Any creation error returned a generic "Failed to create agent" | `IntegrityError` was swallowed | Duplicate names now return 409 naming the agent |
+| 31 | Learned facts are treated as facts | Agent answered *"No, you don't currently own any pets"* / *"hypothetically owns two cats"* despite `KNOWN FACTS — Pet Ownership: User has two cats` | Every context block was wrapped in `<UNTRUSTED_SOURCE_DATA>` ("Extract factual information only"), so the agent discounted the user's own memories | Trust split in `assembly.py`: learned memory (`profile`/`preferences`/`memories`) renders in `<USER_MEMORY>` as the user's prior statements; retrieved third-party content stays untrusted |
+| 32 | Earlier conversations cannot contradict a memory | The agent's own earlier wrong answer was fed back as context and overrode the memory | Conversation summaries were built from **both** roles and injected as "PAST CONVERSATIONS" | Summarizer now summarizes the user's side; past-conversation blocks carry an instruction that assistant replies are not facts |
+| 33 | Hypotheticals are never stored | *"Would buy a boat in Norway if ever wins the lottery"* was stored (the guard only matched "if i ever") | Literal marker list was too narrow | Conditional-clause patterns added (`if ever`, `were to`, `someday`, `if <pronoun> … would/win`, …) — verified 5/5 hypotheticals caught, 0/4 real preferences misflagged |
 
 ## Verified working (evidence)
 
@@ -81,7 +84,8 @@ token refresh + CSRF), `memlib.py` (conversation/SSE + DB snapshot helpers),
 - **Deduplication**: the bullet-point preference restated three different ways ended as one active row.
 - **Rejection**: the lottery/boat hypothetical and a spoken password + API key were absent from every memory table.
 - **Injection**: `/memory/context/preview` for "my favourite flowers" returns `Topic of interest — Lilies are preferred over roses`, `Constraint — Database preference: For all my work I prefer PostgreSQL over MySQL`, `Known expertise — I work as a backend engineer`.
-- **Recall in the UI**: browser chat reply — *"You're already using PostgreSQL — it's not optional, it's your thing. You're working on Rust…"* — both learned preferences applied without being announced.
+- **Recall in the UI**: browser chat reply — *"PostgreSQL — You're already using it because of its robustness with complex queries, JSON support, scalability, and seamless integration with Rust…"* — both learned preferences applied without being announced.
+- **Fact recall across conversations**: after the trust split, the agent answers *"Yes, you have two cats."* to "Do I have any pets?" — with the stored row `Pet Ownership | User has two cats` present and injected.
 - **Isolation**: user 15's indexed fixture was returned to user 15 and **not** to user 14 (GET + POST); user 15 could not retrieve user 14's memories.
 - **Background jobs**: repo id 1 → `status=completed`, 1 file, 2 chunks; Qdrant vector search returned the fixture.
 - **Tools**: `/tools/execute` ran `current_datetime` → `{"output": "2026-11-23 10:54:13 UTC"}` and `git_status` returned the real working tree.

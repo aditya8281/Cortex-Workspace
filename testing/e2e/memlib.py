@@ -5,7 +5,7 @@ import sys
 import time
 
 sys.path.insert(0, "/home/adi/Desktop/Cortex-Workspace/testing/e2e")
-from client import call, session  # noqa: E402
+from client import call, login as api_login, session  # noqa: E402
 
 BASE = "http://localhost:8000"
 
@@ -21,11 +21,7 @@ def session_for(username, password):
     import requests
 
     s = requests.Session()
-    r = s.post(
-        f"{BASE}/api/v1/auth/login",
-        json={"username": username, "password": password},
-        timeout=30,
-    )
+    r = api_login(username, password, s)
     if r.status_code != 200:
         raise SystemExit(f"login failed for {username}: {r.status_code} {r.text[:200]}")
     call("GET", "/auth/me", s)

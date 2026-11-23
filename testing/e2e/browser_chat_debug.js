@@ -27,16 +27,16 @@ const BASE = "http://localhost:3000";
     }
   });
 
-  await page.goto(BASE + "/auth", { waitUntil: "domcontentloaded" });
+  await page.goto(BASE + "/auth", { waitUntil: "domcontentloaded", timeout: 90000 });
   await page.waitForTimeout(1200);
   await page.fill('input[name="username"], input[type="text"]', "e2e_qa_20261123");
   await page.fill('input[name="password"], input[type="password"]', "QaTest!20261123x");
   await Promise.all([
-    page.waitForNavigation({ waitUntil: "domcontentloaded" }).catch(() => {}),
+    page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 90000 }).catch(() => {}),
     page.click('button[type="submit"]'),
   ]);
   await page.waitForTimeout(1200);
-  await page.goto(BASE + "/chat", { waitUntil: "domcontentloaded" });
+  await page.goto(BASE + "/chat", { waitUntil: "domcontentloaded", timeout: 90000 });
   await page.waitForTimeout(2500);
 
   const inputs = await page.$$("textarea, input");

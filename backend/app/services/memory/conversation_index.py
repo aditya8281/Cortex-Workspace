@@ -730,6 +730,10 @@ class ConversationIndexer:
                         role="system",
                         content=(
                             "Summarize this conversation for future cross-chat recall. "
+                            "Summarize what the USER said and what was established between "
+                            "the two of you. Do NOT report the assistant's own replies, "
+                            "guesses, hypotheticals or suggestions as facts about the user — "
+                            "assistant turns are shown only as context. "
                             "Return raw JSON only matching this strict schema:\n"
                             f"{json.dumps(SUMMARY_RESPONSE_SCHEMA, indent=2, sort_keys=True)}\n"
                             "Summary must be one paragraph under 300 tokens. "

@@ -317,6 +317,23 @@ GROUNDING_GENERIC_WORDS = {
     "would",
     "your",
 }
+# Conditional patterns that mark a hypothetical rather than something real.
+# The model phrases the same wish many ways ("if I ever won", "if ever wins",
+# "were to", "someday"), so match the shape of the clause, not one wording.
+CONDITIONAL_PATTERNS = (
+    r"\bif\s+(?:i|we|they|he|she|it|there|anyone|someone|one)\b[^.]{0,80}\b(?:would|will|win|won|got|gets|had|were|was|is)\b",
+    r"\bif\s+ever\b",
+    r"\bwere\s+to\b",
+    r"\bsomeday\b",
+    r"\bone\s+day\b",
+    r"\bhypothetic",
+    r"\bin\s+a\s+world\s+where\b",
+    r"\bimagine\b",
+    r"\bsuppose\b",
+    r"\bwhat\s+if\b",
+    r"\bif\s+i\s+were\b",
+    r"\bif\s+we\s+were\b",
+)
 REVISION_MARKERS = (
     "actually",
     "changed my mind",
@@ -571,7 +588,9 @@ class MemoryExtractionService:
     def _is_conditional(content: str) -> bool:
         """True when a statement describes a hypothetical rather than reality."""
         lowered = content.casefold()
-        return any(marker in lowered for marker in CONDITIONAL_MARKERS)
+        if any(marker in lowered for marker in CONDITIONAL_MARKERS):
+            return True
+        return any(re.search(pattern, lowered) for pattern in CONDITIONAL_PATTERNS)
 
     @staticmethod
     def _is_sensitive(content: str) -> bool:

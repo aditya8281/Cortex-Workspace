@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import os
 import sys
+import time
 
 import requests
 
@@ -27,6 +28,18 @@ CREDS = {
     "nickname": "E2E",
     "vault_password": "QaTest!20261123x",
 }
+
+
+def login(username: str, password: str, s: requests.Session | None = None, tries: int = 6):
+    """Log in, waiting out the auth rate limit (10 credential calls/min/IP)."""
+    s = s or session()
+    r = None
+    for attempt in range(tries):
+        r = call("POST", "/auth/login", s, json_body={"username": username, "password": password})
+        if r.status_code != 429 or attempt == tries - 1:
+            return r
+        time.sleep(12)
+    return r
 
 
 def session() -> requests.Session:

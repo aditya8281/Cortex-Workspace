@@ -6,7 +6,7 @@ import sys
 import time
 
 sys.path.insert(0, "/home/adi/Desktop/Cortex-Workspace/testing/e2e")
-from client import CREDS, call, session  # noqa: E402
+from client import CREDS, call, login as api_login, session  # noqa: E402
 
 SENTINEL = "ZEBRAFISH-ISOLATION-7C2E"
 FIXTURE_DIR = "/home/adi/CortexStorage/e2e_qa_iso_b/iso_repo"
@@ -30,7 +30,7 @@ def hits(body):
 
 def login(username, password):
     s = session()
-    r = call("POST", "/auth/login", s, json_body={"username": username, "password": password})
+    r = api_login(username, password, s)
     assert r.status_code == 200, f"login failed for {username}: {r.status_code} {r.text[:200]}"
     return s
 

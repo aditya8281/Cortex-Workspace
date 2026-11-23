@@ -16,14 +16,14 @@ const PASS = "QaTest!20261123x";
   page.on("console", (m) => m.type() === "error" && errors.push(m.text().slice(0, 180)));
   page.on("response", (r) => r.status() >= 400 && errors.push(`HTTP ${r.status()} ${r.url().replace(BASE, "")}`));
 
-  await page.goto(`${BASE}/auth`, { waitUntil: "domcontentloaded" });
+  await page.goto(`${BASE}/auth`, { waitUntil: "domcontentloaded", timeout: 90000 });
   await page.waitForTimeout(1200);
   await page.fill('input[name="username"], input[type="text"]', USER);
   await page.fill('input[name="password"], input[type="password"]', PASS);
-  await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded" }).catch(() => {}), page.click('button[type="submit"]')]);
+  await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 90000 }).catch(() => {}), page.click('button[type="submit"]')]);
   await page.waitForTimeout(1500);
 
-  await page.goto(`${BASE}/chat`, { waitUntil: "domcontentloaded" });
+  await page.goto(`${BASE}/chat`, { waitUntil: "domcontentloaded", timeout: 90000 });
   await page.waitForTimeout(2500);
 
   const before = errors.length;

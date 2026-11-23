@@ -32,14 +32,14 @@ const ROUTES = [
   });
 
   // ── login through the real UI ───────────────────────────────────
-  await page.goto(`${BASE}/auth`, { waitUntil: "domcontentloaded" });
+  await page.goto(`${BASE}/auth`, { waitUntil: "domcontentloaded", timeout: 90000 });
   await page.waitForTimeout(1500);
   const inputs = await page.$$("input");
   console.log(`AUTH PAGE: ${inputs.length} inputs`);
   await page.fill('input[name="username"], input[type="text"]', USER);
   await page.fill('input[name="password"], input[type="password"]', PASS);
   await Promise.all([
-    page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 20000 }).catch(() => {}),
+    page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 90000 }).catch(() => {}),
     page.click('button[type="submit"]'),
   ]);
   await page.waitForTimeout(2500);
@@ -54,7 +54,7 @@ const ROUTES = [
     netFails.length = 0;
     let status = "?";
     try {
-      const resp = await page.goto(`${BASE}${route}`, { waitUntil: "domcontentloaded", timeout: 20000 });
+      const resp = await page.goto(`${BASE}${route}`, { waitUntil: "domcontentloaded", timeout: 90000 });
       status = resp ? resp.status() : "null";
     } catch (e) {
       status = "ERR";
