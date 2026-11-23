@@ -131,9 +131,11 @@ class RefreshRequest(BaseModel):
 
 
 @router.post("/api/v1/auth/refresh", response_model=TokenResponse)
-async def refresh(body: RefreshRequest, request: Request, response: Response, db: Session = Depends(get_db)):
+async def refresh(
+    request: Request, response: Response, db: Session = Depends(get_db), body: RefreshRequest | None = None
+):
     ip = request.client.host if request.client else None
-    refresh_token = _get_refresh_token(request, body.refresh_token)
+    refresh_token = _get_refresh_token(request, body.refresh_token if body else None)
     if not refresh_token:
         raise HTTPException(status_code=401, detail="Refresh token missing")
     result = await auth_service.refresh_tokens(db, refresh_token, ip)
@@ -142,9 +144,11 @@ async def refresh(body: RefreshRequest, request: Request, response: Response, db
 
 
 @router.post("/api/v1/auth/logout", response_model=dict[str, Any])
-async def logout(body: RefreshRequest, request: Request, response: Response, db: Session = Depends(get_db)):
+async def logout(
+    request: Request, response: Response, db: Session = Depends(get_db), body: RefreshRequest | None = None
+):
     ip = request.client.host if request.client else None
-    refresh_token = _get_refresh_token(request, body.refresh_token)
+    refresh_token = _get_refresh_token(request, body.refresh_token if body else None)
     await auth_service.logout_user(db, refresh_token, ip)
 
     access_token = _get_token(request)

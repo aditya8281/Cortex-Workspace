@@ -1,0 +1,93 @@
+# E2E Product Validation — Progress Log
+
+Branch: `feature/memory-context-protocol` · Backend: :8000 · Frontend: :3000
+Test identities (both created through the real registration flow):
+`e2e_qa_20261123` (id 14, primary) · `e2e_qa_iso_b` (id 15, isolation).
+
+Harness: `testing/e2e/` — `client.py` (cookie-persisting HTTP client with auto
+token refresh + CSRF), `memlib.py` (conversation/SSE + DB snapshot helpers),
+`t01_auth.py`, `t02_agent.py`, `t03_agent_deep.py`, `t05_isolation.py`,
+`t20_memory_autonomous.py`, `t21_memory_pipeline.py`, `t22_sse_proxy.py`,
+`browser_check.js`, `browser_memory.js`, `browser_chat_reply.js`.
+
+## Feature coverage
+
+| Feature | Real API tested | Real user workflow | Result |
+|---|---|---|---|
+| Authentication (register/login/logout/refresh/me/username-check) | Yes | Yes | Pass 13/13 |
+| Auth rate limiting | Yes | Yes | Pass |
+| CSRF protection | Yes | Yes | Pass |
+| Conversations (create/list/get/rename/delete/stream) | Yes | Yes | Pass |
+| Agent tool calls (TOOL_CALL) | Yes | Yes | Pass |
+| Agent memory (extraction → storage → recall) | Yes | Yes | Pass |
+| Cross-conversation recall | Yes | Yes | Pass |
+| Autonomous memory formation (no "remember this") | Yes | Yes | Pass 20/20 |
+| Contradiction resolution (preference supersession) | Yes | Yes | Pass |
+| Duplicate detection (preference dedup) | Yes | Yes | Pass |
+| Hypothetical / secret rejection | Yes | Yes | Pass |
+| Fact → long-term memory + injection | Yes | Yes | Pass 4/4 |
+| Deletion (episodic + long-term) | Yes | Yes | Pass |
+| Consolidation (periodic merge/decay/prune) | Yes | — | Pass (156 runs) |
+| Persistence across logout/login and app restart | Yes | Yes | Pass |
+| User isolation (search, repos, memories) | Yes | Yes | Pass 3/3 |
+| Background job execution (arq) | Yes | Yes | Pass |
+| Execution tools API (list/execute) | Yes | Yes | Pass |
+| Frontend: all 25 routes load, no 4xx/5xx | — | Yes | Pass |
+| Frontend: Memory page (list/search/delete) | Yes | Yes | Pass |
+| Frontend: chat sends + renders agent reply | Yes | Yes | Pass |
+| Memory domain full sweep (endpoints) | Yes | — | Delegated, in progress |
+| Knowledge / RAG / file lifecycle | Yes | — | Delegated, in progress |
+| Agents / models / downloads / privacy | Yes | — | Delegated, in progress |
+
+## Bugs found and fixed
+
+| # | Expected | Actual | Root cause | Fix |
+|---|---|---|---|---|
+| 1 | Registration works | 500 "Registration failed" | Env broken at session start: PG/Redis/Qdrant killed at 15:22, backend left degraded | Restarted PG(5435)/Redis(6380)/Qdrant(6333); backend healthy |
+| 2 | `POST /auth/refresh` + `/auth/logout` accept the frontend's body-less calls | 422 — frontend logout was a **no-op** (token never revoked, cookies never cleared) | Backend required a JSON body on refresh/logout; every caller sends none | Made body optional in `backend/app/auth/router.py` |
+| 3 | Page navigation must not log the user out | `/auth/me` rate-limited at 10/min → 429 → `setUser(null)` → user appears logged out | One shared auth rate-limit bucket for every `/auth/*` path | Split buckets in `backend/app/core/rate_limit.py` (cred 10/min, read 100/min; `ws-token` moved to read) |
+| 4 | Any safe GET issues the CSRF cookie | `/auth/*` GETs never issued it → first POST could 403 | CSRF middleware returned early for exempt paths before issuing the cookie | `backend/app/core/csrf.py` now issues the cookie on all safe methods |
+| 5 | Tool registry lists the product's real tools | `/tools/list` → `[]`, `/tools/execute` → 404 always | `register_default_tools()` never called; execution registry disconnected from the agent's 22-tool catalog | Bridge in `backend/app/services/execution/tool_registry.py` |
+| 6 | Tool execution returns a result | 500 ResponseValidationError | Agent tools return strings; response schema declared `result: dict` | Coerce to `{"output": ...}` in `backend/app/services/execution/engine.py` |
+| 7 | Chat shows each sentence once, executes only real tools | Duplicated visible text; bogus `tool_call` for tool `"I"`; no-arg `TOOL_CALL` never closed | Rolling window re-pushed already-streamed text; unknown names executed; no-paren directive never terminated | Rewrote the streaming state machine in `backend/app/api/v1/interaction/conversations.py` |
+| 8 | Search returns only the caller's own indexed content | `/memory/search` (GET+POST) and `/memory/search/answer` searched **every user's repos** | `HybridRetrievalV2.retrieve()` called without `user_id` → `_repo_scope` returned `None` | Pass `user_id=current_user.id` in `backend/app/api/v1/memory/search.py` |
+| 9 | Queued background jobs execute | Repo index stuck at "pending" forever; job id sat in `arq:queue` | No arq worker was ever started (not by `start.sh`, not by the app lifespan) | Start the arq worker in the FastAPI lifespan (`backend/app/main.py`) |
+| 10 | Learned preferences are stored once | 9 preference rows for 4 facts | Vector dedup compared `title\ncontent` against `key\nvalue`; model-generated keys diluted similarity below the 0.92 threshold | Embed/search on the preference *value* only; threshold 0.85 (validated: same-pref 0.89–0.96 vs different-pref 0.46–0.66) |
+| 11 | A changed preference replaces the old one | Old "roses" preference stayed active next to the new "lilies" one | No supersession logic at all | Revision-gated supersession in `backend/app/services/memory/extraction.py`: an explicit revision marker + shared topic words retires the old row |
+| 12 | Weak topic matching must not fire | Generic word "over" made "Prefer PostgreSQL over MySQL" supersede the flowers preference | Topic words included filler | Generic-word stoplist + singularization + best-overlap-only (ambiguous ties supersede nothing) |
+| 13 | Durable facts are not dropped | "User has two cats" rejected as ungrounded | Grounding required ≥2 significant words; short facts match only one | Grounding now needs one *distinctive* (non-generic) word |
+| 14 | The model's own mislabelled pairs are coerced, not discarded | `fact`+`topic`, `fact`+`project` records rejected → "learning Rust" lost | Strict category/kind validation | Coerce topical kinds to `preference`, keep the topical kind; prompt also guides the model |
+| 15 | Only the user's own statements become memories | Assistant's answer stored as a user fact ("Portugal Capital Answer Given"), injected into every query as a *core* memory | Extraction transcript included assistant messages | Extract from user messages only |
+| 16 | Hypotheticals and secrets are not remembered | "If I ever won the lottery I'd buy a boat in Norway" stored as an event; password/API key mentioned in chat | No guard | Conditional + sensitive markers rejected in both the LLM and heuristic paths; prompt guidance added |
+| 17 | Constraints carry their value into the prompt | Context showed "Database preference" with no value | `providers.py` rendered `constraint` preferences as the key only | Render `label: value` like style preferences |
+| 18 | Agents page works | Every agents call 404'd (`/cognition/agents`) | Frontend used a path that does not exist | `frontend/src/features/agents/api.ts` → `/agents` |
+| 19 | Cognition task list works | 404 `/cognition/planning/plans` | Wrong path | → `/planning/plans` |
+| 20 | Execution Tool Registry panel works | 404 `/execution/tools/list` | Wrong path | → `/tools/list` |
+| 21 | Project scan works | 422 on `/awareness/project/scan` | Endpoint requires `project_path`; frontend sent none | Frontend passes the user's `storage_root`; button scans the typed path |
+| 22 | Memory page exists | `/memory` was a "Coming soon" placeholder although the whole memory API existed | Page never built | Real page: long-term facts, learned preferences, episodes, search, delete |
+
+## Verified working (evidence)
+
+- **Autonomous formation**: a casual conversation ("Roses are my favourite flowers, by the way", "I'm learning Rust on weekends", "I prefer PostgreSQL over MySQL") produced preference rows for all of them with **no** "remember this" anywhere.
+- **Contradiction**: "Actually, on reflection I think lilies are nicer than roses" → roses row `[INACTIVE]`, lilies row `[active]`, and the next conversation answered with lilies.
+- **Deduplication**: the bullet-point preference restated three different ways ended as one active row.
+- **Rejection**: the lottery/boat hypothetical and a spoken password + API key were absent from every memory table.
+- **Injection**: `/memory/context/preview` for "my favourite flowers" returns `Topic of interest — Lilies are preferred over roses`, `Constraint — Database preference: For all my work I prefer PostgreSQL over MySQL`, `Known expertise — I work as a backend engineer`.
+- **Recall in the UI**: browser chat reply — *"You're already using PostgreSQL — it's not optional, it's your thing. You're working on Rust…"* — both learned preferences applied without being announced.
+- **Isolation**: user 15's indexed fixture was returned to user 15 and **not** to user 14 (GET + POST); user 15 could not retrieve user 14's memories.
+- **Background jobs**: repo id 1 → `status=completed`, 1 file, 2 chunks; Qdrant vector search returned the fixture.
+- **Tools**: `/tools/execute` ran `current_datetime` → `{"output": "2026-11-23 10:54:13 UTC"}` and `git_status` returned the real working tree.
+
+## Known non-bugs (investigated, working as designed)
+
+- `/memory/search` returns 0 for a memory-only query — it is *document* search (HybridRetrievalV2); memory search is `/memory/episodic/search`.
+- Memory extraction is asynchronous, so a fact asked about in a brand-new conversation within ~2s of stating it may not yet be recallable.
+- `/memory/forget` is a *decay* endpoint, not a delete; deletion is `DELETE /memory/episodic/{id}`, `/memory/long-term-memory/{id}`, `/memory/context/preferences/{id}`.
+- Consolidating prefers same `(kind, key)` groups; semantic duplicates are prevented at write time instead.
+
+## Not yet verified
+
+- Notifications: backend API exists, no frontend page (`/notifications` → 404) and no route in `frontend/src/app/`.
+- Full endpoint sweep of the memory / knowledge-RAG / agents-models-privacy domains (delegated agents were killed by an upstream provider 429).
+- Vault file lifecycle end-to-end (upload → preview → rename → move → delete on disk) — delegated, not confirmed.
+- Model download flow end-to-end (only queue/list plumbing was exercised).

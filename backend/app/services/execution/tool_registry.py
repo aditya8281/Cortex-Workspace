@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import concurrent.futures
+import inspect
 from collections.abc import Callable
 from typing import Any
 
@@ -186,10 +188,78 @@ class ToolRegistry:
 _tool_registry: ToolRegistry | None = None
 
 
+def _run_coroutine_sync(coro: Any) -> Any:
+    """Run a coroutine from synchronous code.
+
+    The execution engine runs tools from a worker thread, so the usual
+    ``asyncio.run`` works. If we are already inside a running loop, hand the
+    coroutine to a dedicated thread with its own loop instead of failing.
+    """
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return asyncio.run(coro)
+    with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+        return pool.submit(asyncio.run, coro).result()
+
+
+def _sync_wrapper(handler: Callable[..., Any]) -> Callable[..., Any]:
+    """Adapt an async tool handler so the sync execution path can call it."""
+    if not inspect.iscoroutinefunction(handler):
+        return handler
+
+    def _call(**params: Any) -> Any:
+        return _run_coroutine_sync(handler(**params))
+
+    return _call
+
+
+def _agent_tool_parameters(tool: Any) -> dict[str, Any]:
+    """Convert an agent tool's OpenAI-style schema to the flat form here."""
+    schema = tool.schema or {}
+    params_schema = schema.get("function", {}).get("parameters", {}) or {}
+    properties = params_schema.get("properties", {}) or {}
+    required = set(params_schema.get("required", []) or [])
+    flat: dict[str, Any] = {}
+    for name, prop in properties.items():
+        entry: dict[str, Any] = {"type": prop.get("type", "string"), "required": name in required}
+        if "default" in prop:
+            entry["default"] = prop["default"]
+        if prop.get("description"):
+            entry["description"] = prop["description"]
+        flat[name] = entry
+    return flat
+
+
+def register_agent_tools(registry: ToolRegistry) -> None:
+    """Mirror the agent tool catalog into the execution registry.
+
+    The agent owns the real tool catalog (``backend.app.agents.tool_defs``).
+    The execution API used to register a couple of demo tools that nothing
+    ever called, so ``/execution/tools/list`` was always empty and
+    ``/execution/tools/execute`` always 404'd. Mirroring the agent catalog
+    keeps one source of truth for what the product can actually do.
+    """
+    from backend.app.agents.tools import get_tool_registry as get_agent_tool_registry
+
+    for tool in get_agent_tool_registry().get_all():
+        if registry.has_tool(tool.name):
+            continue
+        registry.register(
+            name=tool.name,
+            func=_sync_wrapper(tool.handler),
+            description=tool.description,
+            parameters=_agent_tool_parameters(tool),
+            requires_confirmation=tool.requires_approval,
+            category=tool.category,
+        )
+
+
 def get_tool_registry() -> ToolRegistry:
     global _tool_registry
     if _tool_registry is None:
         _tool_registry = ToolRegistry()
+        register_agent_tools(_tool_registry)
     return _tool_registry
 
 

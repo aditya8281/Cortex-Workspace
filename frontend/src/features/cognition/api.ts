@@ -111,7 +111,7 @@ export const planning = {
     const qs = new URLSearchParams();
     if (params?.status) qs.set("status", params.status);
     if (params?.limit) qs.set("limit", String(params.limit));
-    return apiFetch<TaskPlanListResponse>(`/cognition/planning/plans?${qs}`);
+    return apiFetch<TaskPlanListResponse>(`/planning/plans?${qs}`);
   },
 
   executeStep: (planId: number, stepIndex: number, result?: Record<string, unknown>) =>

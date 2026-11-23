@@ -68,7 +68,7 @@ class SearchResponse(BaseModel):
 async def unified_search(
     request: SearchRequest,
     db: Session = Depends(get_db),
-    _user: Any = Depends(get_current_user),
+    current_user: Any = Depends(get_current_user),
 ):
     try:
         retrieval = HybridRetrievalV2(db)
@@ -84,6 +84,9 @@ async def unified_search(
             diversity_penalty=request.diversity,
             node_type=request.node_type,
             language=request.language,
+            # Scope retrieval to the caller's own repositories. Without this
+            # the search spans every indexed repo in the instance.
+            user_id=current_user.id,
         )
         latency_ms = (time.time() - start_time) * 1000
 
@@ -162,10 +165,10 @@ async def unified_search_get(
     max_results: int = 20,
     cursor: str | None = None,
     db: Session = Depends(get_db),
-    _user: Any = Depends(get_current_user),
+    current_user: Any = Depends(get_current_user),
 ):
     request = SearchRequest(query=query, repo_id=repo_id, max_results=max_results, cursor=cursor)
-    return await unified_search(request, db, _user)
+    return await unified_search(request, db, current_user)
 
 
 class SearchAnswerRequest(BaseModel):
@@ -199,6 +202,8 @@ async def search_with_answer(
         query=payload.query,
         repo_id=payload.repo_id,
         limit=payload.max_results or 10,
+        # Scope retrieval to the caller's own repositories.
+        user_id=current_user.id,
     )
 
     # Build code context from retrieval results

@@ -287,6 +287,27 @@ export const memoryForget = {
     apiFetch<Record<string, any>>("/memory/forget/stats"),
 };
 
+// ── Preferences ────────────────────────────────────────────────────────────
+
+export interface PreferenceEntry {
+  id: number;
+  kind: string;
+  key: string;
+  value: string;
+  confidence: number;
+  source: string;
+  source_id: number | null;
+  last_seen_at: string | null;
+  is_active: boolean;
+}
+
+export const preferences = {
+  list: () => apiFetch<PreferenceEntry[]>("/memory/context/preferences"),
+
+  remove: (id: number) =>
+    apiFetch<{ status: string }>(`/memory/context/preferences/${id}`, { method: "DELETE" }),
+};
+
 // ── Knowledge ──────────────────────────────────────────────────────────────
 
 export const knowledge = {

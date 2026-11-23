@@ -34,14 +34,11 @@ class CSRFMiddleware(BaseHTTPMiddleware):
         # BaseHTTPMiddleware breaks WebSocket upgrades — bypass early
         if request.scope.get("type") == "websocket":
             return await call_next(request)
-        if any(request.url.path.startswith(p) for p in EXEMPT_PREFIXES):
-            return await call_next(request)
 
-        # Requests with a Bearer token are API calls, not browser form submissions
-        auth = request.headers.get("Authorization", "")
-        if auth.startswith("Bearer "):
-            return await call_next(request)
-
+        # Safe methods always issue the CSRF cookie when missing — even on
+        # exempt paths. Exemption only skips *validation*; without the cookie
+        # a client that starts on an auth endpoint has no token to send and
+        # its first state-changing request fails with 403.
         if request.method in SAFE_METHODS:
             response = await call_next(request)
             # Only set CSRF cookie if not already present — prevents race
@@ -58,6 +55,14 @@ class CSRFMiddleware(BaseHTTPMiddleware):
                     max_age=3600,
                 )
             return response
+
+        if any(request.url.path.startswith(p) for p in EXEMPT_PREFIXES):
+            return await call_next(request)
+
+        # Requests with a Bearer token are API calls, not browser form submissions
+        auth = request.headers.get("Authorization", "")
+        if auth.startswith("Bearer "):
+            return await call_next(request)
 
         csrf_cookie = request.cookies.get(CSRF_COOKIE_NAME)
         csrf_header = request.headers.get(CSRF_HEADER_NAME)

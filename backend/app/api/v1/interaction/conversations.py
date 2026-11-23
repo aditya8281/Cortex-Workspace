@@ -167,6 +167,11 @@ from backend.app.core.config import settings
 
 _MAX_CHAT_TOOL_ITERATIONS: int = settings.CHAT_MAX_TOOL_ITERATIONS
 
+# Characters of model output held back while streaming so a "TOOL_CALL:"
+# directive split across chunk boundaries is still detected. Must exceed
+# the longest "TOOL_CALL: <tool_name>" prefix.
+_TOOL_CALL_HOLD: int = 64
+
 
 async def _generate_response_task(
     conversation_id: int,
@@ -311,6 +316,9 @@ async def _generate_response_task_impl(
 
     registry = get_tool_registry()
     policy = default_policy()
+    # Only these names are real directives. Anything else the model writes
+    # after "TOOL_CALL:" is prose, not a tool invocation.
+    known_tool_names = {t.name for t in registry.get_all()}
 
     buffer = stream_manager.get_or_create_buffer(conversation_id)
     db = SessionLocal()
@@ -488,7 +496,10 @@ async def _generate_response_task_impl(
             # State machine: _in_tool_call suppresses tool-call text from visible output.
             _in_tool_call = False
             _tool_buf = ""
-            _rolling = ""  # Rolling window for TOOL_CALL detection across chunks
+            # Text held back from the user so a "TOOL_CALL:" directive that
+            # straddles a chunk boundary can still be detected. It is flushed
+            # as visible text once it is clear no directive starts there.
+            _pending = ""
             _think_buf = ""  # Accumulator inside <think> tags
             _in_think = False
 
@@ -549,7 +560,7 @@ async def _generate_response_task_impl(
                         _think_buf = after_start
                         continue
 
-                # ── Tool call detection with rolling buffer ─────────
+                # ── Tool call detection ────────────────────────────
                 if _in_tool_call:
                     # Inside a TOOL_CALL — suppress from visible output
                     _tool_buf += text
@@ -561,24 +572,54 @@ async def _generate_response_task_impl(
                             content += _tool_buf
                             _in_tool_call = False
                             _tool_buf = ""
-                            _rolling = ""
+                        continue
+                    # No "(" so far — a no-arg call ends with its line.
+                    nm = _TOOL_CALL_START_RE.match(_tool_buf)
+                    if nm:
+                        rest = _tool_buf[nm.end() :]
+                        nl = rest.find("\n")
+                        if nl != -1:
+                            content += _tool_buf[: nm.end()]
+                            tail = rest[:nl]
+                            if tail.strip():
+                                content += tail
+                                streamed_visible += tail
+                                buffer.push(f"data: {json.dumps({'type': 'chunk', 'content': tail})}\n\n")
+                            _in_tool_call = False
+                            _tool_buf = ""
+                            _pending = rest[nl + 1 :]
                     continue
 
-                # Normal mode: check for TOOL_CALL start via rolling window
-                _rolling += text
-                match = _TOOL_CALL_START_RE.search(_rolling)
+                # Normal mode: look for a TOOL_CALL start in the pending text
+                _pending += text
+                match = _TOOL_CALL_START_RE.search(_pending)
                 if match:
+                    tool_name = match.group(1)
+                    if tool_name not in known_tool_names:
+                        # Not a real tool. It may still be truncated (the name
+                        # could continue in the next chunk), so wait for a
+                        # delimiter before deciding it is prose.
+                        if match.end() >= len(_pending) and re.search(r"\w$", _pending):
+                            continue
+                        # Prose that merely contains "TOOL_CALL:" — show it.
+                        head = _pending[: match.end()]
+                        content += head
+                        streamed_visible += head
+                        buffer.push(f"data: {json.dumps({'type': 'chunk', 'content': head})}\n\n")
+                        _pending = _pending[match.end() :]
+                        continue
+
                     # Push text before tool call as visible
-                    pre_tool = _rolling[: match.start()]
+                    pre_tool = _pending[: match.start()]
                     if pre_tool:
                         content += pre_tool
                         streamed_visible += pre_tool
                         buffer.push(f"data: {json.dumps({'type': 'chunk', 'content': pre_tool})}\n\n")
 
                     # Enter tool call mode
-                    _tool_buf = _rolling[match.start() :]
+                    _tool_buf = _pending[match.start() :]
+                    _pending = ""
                     _in_tool_call = True
-                    _rolling = ""
 
                     # Check if tool call completes in same buffer
                     open_idx = _tool_buf.find("(")
@@ -590,18 +631,40 @@ async def _generate_response_task_impl(
                             _tool_buf = ""
                     continue
 
-                # No TOOL_CALL — this is visible content
-                content += text
-                streamed_visible += text
-                buffer.push(f"data: {json.dumps({'type': 'chunk', 'content': text})}\n\n")
-
-                # Keep rolling window bounded
-                if len(_rolling) > 200:
-                    _rolling = _rolling[-100:]
+                # No TOOL_CALL — visible content. Hold back a short tail in
+                # case a directive starts across the chunk boundary.
+                if len(_pending) > _TOOL_CALL_HOLD:
+                    flush = _pending[:-_TOOL_CALL_HOLD]
+                    _pending = _pending[-_TOOL_CALL_HOLD:]
+                    content += flush
+                    streamed_visible += flush
+                    buffer.push(f"data: {json.dumps({'type': 'chunk', 'content': flush})}\n\n")
 
             # ── Post-stream: parse tool calls ────────────────────
+            # Flush anything still held back: a directive that never closed
+            # (no-arg call) or plain text in the hold-back window.
+            if _in_tool_call and _tool_buf:
+                content += _tool_buf
+                _in_tool_call = False
+                _tool_buf = ""
+            if _pending:
+                content += _pending
+                streamed_visible += _pending
+                buffer.push(f"data: {json.dumps({'type': 'chunk', 'content': _pending})}\n\n")
+                _pending = ""
+
             content = content.strip()
             tool_calls = _parse_tool_calls(content)
+            # Only registered tools are real calls. Anything else the model
+            # wrote after "TOOL_CALL:" is prose.
+            unknown_tool_calls = [tc for tc in tool_calls if tc["name"] not in known_tool_names]
+            tool_calls = [tc for tc in tool_calls if tc["name"] in known_tool_names]
+            if unknown_tool_calls:
+                logger.info(
+                    "Ignored unknown tool directives in conv=%d: %s",
+                    conversation_id,
+                    [tc["name"] for tc in unknown_tool_calls],
+                )
 
             # Post-stream <think> extraction (models that embed think tags)
             if not thinking_content and "<think>" in content:

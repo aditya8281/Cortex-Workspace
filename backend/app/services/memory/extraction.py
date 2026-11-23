@@ -37,7 +37,310 @@ MAX_EXTRACTION_MESSAGES = 50
 MAX_TITLE_LENGTH = 50
 MAX_CONTENT_LENGTH = 200
 MAX_PREFERENCE_KEY_LENGTH = 128
-VECTOR_DUPLICATE_THRESHOLD = 0.92
+# Paraphrases of the same preference land around 0.89-0.96 cosine similarity
+# when only the value text is embedded; unrelated preferences sit near 0.46-0.66.
+VECTOR_DUPLICATE_THRESHOLD = 0.85
+# Topic words shared by two preferences that state different values — the
+# signature of a changed preference rather than a new one. Generic wording
+# must be excluded: "Prefer PostgreSQL over MySQL" shares "over" with almost
+# any sentence and would otherwise supersede unrelated preferences.
+PREFERENCE_TOPIC_STOPWORDS = {
+    "about",
+    "after",
+    "again",
+    "also",
+    "always",
+    "another",
+    "any",
+    "are",
+    "because",
+    "been",
+    "before",
+    "being",
+    "both",
+    "change",
+    "changed",
+    "changes",
+    "day",
+    "days",
+    "definitely",
+    "did",
+    "does",
+    "doing",
+    "done",
+    "each",
+    "else",
+    "even",
+    "ever",
+    "every",
+    "favorite",
+    "favourite",
+    "feel",
+    "feels",
+    "first",
+    "from",
+    "get",
+    "gets",
+    "getting",
+    "give",
+    "given",
+    "goes",
+    "going",
+    "gone",
+    "good",
+    "got",
+    "great",
+    "has",
+    "have",
+    "having",
+    "here",
+    "hers",
+    "him",
+    "his",
+    "how",
+    "into",
+    "just",
+    "keep",
+    "keeps",
+    "kept",
+    "kind",
+    "last",
+    "later",
+    "least",
+    "less",
+    "like",
+    "likes",
+    "likely",
+    "little",
+    "lots",
+    "love",
+    "loves",
+    "made",
+    "make",
+    "makes",
+    "many",
+    "maybe",
+    "mine",
+    "more",
+    "most",
+    "much",
+    "must",
+    "need",
+    "needs",
+    "never",
+    "next",
+    "none",
+    "often",
+    "once",
+    "only",
+    "other",
+    "others",
+    "ours",
+    "over",
+    "own",
+    "part",
+    "prefer",
+    "preferred",
+    "prefering",
+    "prefers",
+    "preference",
+    "preferences",
+    "probably",
+    "quite",
+    "really",
+    "same",
+    "says",
+    "should",
+    "sometimes",
+    "sort",
+    "still",
+    "stuff",
+    "take",
+    "takes",
+    "thing",
+    "things",
+    "think",
+    "thinks",
+    "today",
+    "tomorrow",
+    "tried",
+    "tries",
+    "type",
+    "update",
+    "updated",
+    "use",
+    "used",
+    "uses",
+    "using",
+    "usually",
+    "want",
+    "wanted",
+    "wants",
+    "way",
+    "ways",
+    "week",
+    "weeks",
+    "were",
+    "what",
+    "when",
+    "where",
+    "which",
+    "while",
+    "will",
+    "with",
+    "would",
+    "yesterday",
+    "your",
+}
+# Statements that describe a hypothetical rather than something real.
+CONDITIONAL_MARKERS = (
+    "if i ever",
+    "if i won",
+    "if i had",
+    "if i were",
+    "if i was",
+    "hypothetically",
+    "hypothetical",
+    "suppose ",
+    "imagine ",
+    "in theory",
+    "one day i might",
+    "if someone ",
+    "if we ever",
+)
+# Credentials and secrets must never become long-term memory.
+SENSITIVE_MARKERS = (
+    "password",
+    "passphrase",
+    "api key",
+    "api_key",
+    "apikey",
+    "secret key",
+    "private key",
+    "access token",
+    "refresh token",
+    "credit card",
+    "card number",
+    "cvv",
+    "ssn",
+    "social security",
+)
+# Words that carry no grounding signal. A record needs at least one
+# *distinctive* word from the user's own message; "user", "have" and "work"
+# show up in almost any phrasing and would let a hallucination through.
+GROUNDING_GENERIC_WORDS = {
+    "about",
+    "after",
+    "also",
+    "always",
+    "another",
+    "because",
+    "before",
+    "being",
+    "both",
+    "does",
+    "doing",
+    "done",
+    "even",
+    "ever",
+    "every",
+    "from",
+    "gave",
+    "give",
+    "given",
+    "going",
+    "gone",
+    "good",
+    "great",
+    "have",
+    "having",
+    "here",
+    "into",
+    "just",
+    "keep",
+    "kept",
+    "know",
+    "known",
+    "like",
+    "likes",
+    "likely",
+    "love",
+    "loves",
+    "made",
+    "make",
+    "makes",
+    "many",
+    "mentioned",
+    "much",
+    "need",
+    "needs",
+    "never",
+    "next",
+    "often",
+    "once",
+    "only",
+    "other",
+    "others",
+    "over",
+    "own",
+    "part",
+    "prefer",
+    "prefers",
+    "said",
+    "says",
+    "same",
+    "some",
+    "still",
+    "stuff",
+    "take",
+    "takes",
+    "tell",
+    "told",
+    "took",
+    "use",
+    "used",
+    "uses",
+    "using",
+    "want",
+    "wants",
+    "was",
+    "were",
+    "what",
+    "when",
+    "where",
+    "which",
+    "will",
+    "with",
+    "work",
+    "working",
+    "works",
+    "would",
+    "your",
+}
+REVISION_MARKERS = (
+    "actually",
+    "changed my mind",
+    "change my mind",
+    "no longer",
+    "not anymore",
+    "not any more",
+    "used to",
+    "instead of",
+    "rather than",
+    "on reflection",
+    "these days",
+    "switched to",
+    "switch to",
+    "moved to",
+    "replaced",
+    "scratch that",
+    "forget i said",
+    "i meant",
+    "correction",
+    "corrections",
+    "revised",
+    "revise",
+)
 PREFERENCE_COLLECTION = "cortex_preferences"
 EVENT_COLLECTION = "cortex_events"
 _VECTOR_POINT_NAMESPACE = UUID("f2a28be7-fd7d-4b66-9d46-42f6107a72bc")
@@ -55,9 +358,14 @@ EXTRACTION_SYSTEM_PROMPT = (
     "pattern: fact; "
     "personality: fact; "
     "context: fact, event. "
+    "If a statement is about a topic, project, expertise, style or constraint "
+    "(for example 'I learn Rust on weekends' or 'roses are my favourite flowers'), "
+    "it MUST use category 'preference' with that kind. "
     "Facts describe stable user attributes or context. "
     "Preferences describe desired style, expertise, project, topic, or constraint. "
     "Events describe specific decisions, commitments, milestones, or occurrences. "
+    "Stable personal attributes (pets, family, job, location, possessions) are FACTS, "
+    "not events. "
     "Title must contain 1 to 50 characters. Content must contain 1 to 200 characters. "
     "Confidence must be between 0 and 1 inclusive. Extract only facts grounded in user messages."
 )
@@ -135,6 +443,35 @@ class MemoryExtractionService:
         messages.reverse()
         return list(messages)
 
+    @staticmethod
+    def _coerce_category_kind(category: str, kind: str) -> tuple[str, str] | None:
+        """Map a model-emitted category/kind pair onto the allowed vocabulary.
+
+        Models routinely emit a topical kind under a non-preference category
+        (for example ``fact`` + ``topic`` or ``fact`` + ``expertise``). Those
+        pairs are contradictory under the schema but the statement itself is
+        durable, so the topical kind is trusted and the category is corrected
+        instead of dropping the memory on the floor.
+        """
+        topical_kinds = {"style", "expertise", "project", "topic", "constraint"}
+        if kind in topical_kinds:
+            if category == "preference":
+                return category, kind
+            return "preference", kind
+        if kind == "fact":
+            if category in {"fact", "correction", "pattern", "personality"}:
+                return category, kind
+            if category == "preference":
+                return "preference", "topic"
+            if category == "context":
+                return "context", "fact"
+            return None
+        if kind == "event":
+            if category in {"fact", "context"}:
+                return category, kind
+            return "context", "event"
+        return None
+
     async def extract(
         self,
         conversation_id: int,
@@ -149,9 +486,12 @@ class MemoryExtractionService:
         if not messages:
             return []
 
-        transcript = "\n".join(
-            f"message_id={message.id} role={message.role} content={message.content}" for message in messages
-        )
+        # Only the user's own statements are memory candidates. Assistant
+        # replies are context for the model, not things the user revealed.
+        user_messages = [message for message in messages if message.role == "user"]
+        if not user_messages:
+            return []
+        transcript = "\n".join(f"message_id={m.id} role=user content={m.content}" for m in user_messages)
         extraction_prompt = settings.CORTEX_EXTRACTION_PROMPT.replace("{conversation}", transcript)
         try:
             resolved_model = await llm_manager.resolve_model_id(model)
@@ -179,34 +519,65 @@ class MemoryExtractionService:
             )
             return await self._extract_via_heuristics(messages, conversation_id, user_id)
         records: list[ExtractionRecord] = []
-        user_words = self._significant_words(
-            "\n".join(message.content for message in messages if message.role == "user")
-        )
+        user_words = self._significant_words("\n".join(message.content for message in user_messages))
         for item in payload:
             try:
                 record = ExtractionRecord.model_validate(item)
             except ValidationError as exc:
                 logger.warning("Rejected invalid memory extraction record: %s", exc)
                 continue
-            if record.kind not in ALLOWED_CATEGORY_KINDS[record.category]:
+            coerced = self._coerce_category_kind(record.category, record.kind)
+            if coerced is None:
                 logger.warning(
-                    "Rejected invalid category-kind pair: category=%s kind=%s title=%s",
+                    "Rejected unknown category-kind pair: category=%s kind=%s title=%s",
                     record.category,
                     record.kind,
                     record.title,
                 )
                 continue
-            record_words = self._significant_words(record.content)
-            overlap = record_words & user_words
-            if len(overlap) < 2:
-                logger.warning(
-                    "Rejected ungrounded memory extraction record '%s' (%d significant words matched)",
+            if coerced != (record.category, record.kind):
+                logger.info(
+                    "Coerced memory extraction pair %s/%s -> %s/%s (%s)",
+                    record.category,
+                    record.kind,
+                    coerced[0],
+                    coerced[1],
                     record.title,
-                    len(overlap),
+                )
+                record.category, record.kind = cast(Any, coerced[0]), cast(Any, coerced[1])
+            record_words = self._significant_words(record.content)
+            overlap = (record_words & user_words) - GROUNDING_GENERIC_WORDS
+            if not overlap:
+                logger.warning(
+                    "Rejected ungrounded memory extraction record '%s' (no distinctive words matched)",
+                    record.title,
                 )
                 continue
+            if self._is_conditional(record.content):
+                logger.info("Rejected hypothetical memory extraction record '%s'", record.title)
+                continue
+            if self._is_sensitive(record.content):
+                logger.info("Rejected sensitive memory extraction record '%s'", record.title)
+                continue
             records.append(record)
-        return await self._persist_records(records, conversation_id, user_id)
+        return await self._persist_records(
+            records,
+            conversation_id,
+            user_id,
+            revision=self._is_revision(user_messages),
+        )
+
+    @staticmethod
+    def _is_conditional(content: str) -> bool:
+        """True when a statement describes a hypothetical rather than reality."""
+        lowered = content.casefold()
+        return any(marker in lowered for marker in CONDITIONAL_MARKERS)
+
+    @staticmethod
+    def _is_sensitive(content: str) -> bool:
+        """True when a statement carries credentials or other secrets."""
+        lowered = content.casefold()
+        return any(marker in lowered for marker in SENSITIVE_MARKERS)
 
     async def _extract_via_heuristics(
         self,
@@ -231,6 +602,9 @@ class MemoryExtractionService:
         )
 
         async def _store_ltm(category: str, title: str, content: str) -> None:
+            if self._is_conditional(content) or self._is_sensitive(content):
+                logger.info("Rejected hypothetical/sensitive heuristic memory '%s'", title)
+                return
             try:
                 stored.extend(
                     await self._store_heuristic_ltm(
@@ -252,6 +626,9 @@ class MemoryExtractionService:
 
         async def _store_preference(kind: PreferenceKind, key: str, value: str) -> None:
             if not key or not value:
+                return
+            if self._is_conditional(value) or self._is_sensitive(value):
+                logger.info("Rejected hypothetical/sensitive heuristic preference '%s'", key)
                 return
             try:
                 safe_key = self._truncate_preference_key(key, kind)
@@ -576,6 +953,9 @@ class MemoryExtractionService:
         title: str,
         content: str,
     ) -> list[dict]:
+        if self._is_conditional(content) or self._is_sensitive(content):
+            logger.info("Rejected hypothetical/sensitive heuristic event '%s'", title)
+            return []
         title = title[:MAX_TITLE_LENGTH]
         content = content[:MAX_CONTENT_LENGTH]
         if not title or not content:
@@ -645,6 +1025,7 @@ class MemoryExtractionService:
         records: list[ExtractionRecord],
         conversation_id: int,
         user_id: int,
+        revision: bool = False,
     ) -> list[dict]:
         stored: list[dict] = []
         for record in records:
@@ -654,6 +1035,7 @@ class MemoryExtractionService:
                         [record],
                         conversation_id=conversation_id,
                         user_id=user_id,
+                        revision=revision,
                     )
                 )
             except Exception as exc:
@@ -673,6 +1055,7 @@ class MemoryExtractionService:
         *,
         conversation_id: int,
         user_id: int,
+        revision: bool = False,
     ) -> list[dict]:
         stored: list[dict] = []
         for record in records:
@@ -727,8 +1110,11 @@ class MemoryExtractionService:
                     preference_vector_duplicate.source_id = conversation_id
                     preference_vector_duplicate.last_seen_at = datetime.now(timezone.utc)
                     preference_vector_duplicate.updated_at = datetime.now(timezone.utc)
+                    # The user restated this preference — keep the newest wording.
+                    preference_vector_duplicate.value = record.content
                     self._db.commit()
                     self._db.refresh(preference_vector_duplicate)
+                    await self._index_preference(preference_vector_duplicate)
                     stored.append(
                         {
                             "id": preference_vector_duplicate.id,
@@ -738,6 +1124,20 @@ class MemoryExtractionService:
                         }
                     )
                     continue
+                # A different value for the same topic supersedes the older row,
+                # but only when the user actually revised it.
+                if revision:
+                    contradicting = self._find_contradicting_preference(user_id, record)
+                    if contradicting is not None:
+                        contradicting.is_active = False
+                        contradicting.updated_at = datetime.now(timezone.utc)
+                        logger.info(
+                            "Superseded preference %d (%s) with new value from conversation %d",
+                            contradicting.id,
+                            contradicting.key,
+                            conversation_id,
+                        )
+                        await self._delete_preference_vector(contradicting)
                 preference = PreferenceService(self._db).upsert(
                     user_id,
                     PreferenceUpsert(
@@ -999,12 +1399,15 @@ class MemoryExtractionService:
         record: ExtractionRecord,
         preference_kind: PreferenceKind,
     ) -> UserPreference | None:
+        """Find an existing preference that states the same thing.
+
+        The comparison is made on the preference *value* alone. Embedding the
+        model's generated key alongside it (``key\\nvalue``) diluted the signal
+        so badly that paraphrases of the same preference scored below the
+        duplicate threshold and every restatement created a new row.
+        """
         try:
-            hits = await self._search_vectors(
-                PREFERENCE_COLLECTION,
-                f"{record.title}\n{record.content}",
-                user_id,
-            )
+            hits = await self._search_vectors(PREFERENCE_COLLECTION, record.content, user_id)
         except Exception as exc:
             logger.warning("Preference vector deduplication degraded: %s", exc)
             return None
@@ -1018,9 +1421,6 @@ class MemoryExtractionService:
                 continue
             if payload.get("entity_type") != "preference":
                 continue
-            payload_kind = payload.get("kind")
-            if payload_kind is not None and payload_kind != preference_kind:
-                continue
             preference_id = payload.get("preference_id")
             if not isinstance(preference_id, int):
                 continue
@@ -1029,7 +1429,6 @@ class MemoryExtractionService:
                 .filter(
                     UserPreference.id == preference_id,
                     UserPreference.user_id == user_id,
-                    UserPreference.kind == preference_kind,
                     UserPreference.is_active.is_(True),
                 )
                 .first()
@@ -1037,6 +1436,74 @@ class MemoryExtractionService:
             if preference is not None:
                 return preference
         return None
+
+    def _find_contradicting_preference(
+        self,
+        user_id: int,
+        record: ExtractionRecord,
+        exclude: UserPreference | None = None,
+    ) -> UserPreference | None:
+        """Find a preference about the same topic that states a different value.
+
+        A changed preference ("roses are my favourite" -> "lilies are nicer")
+        shares its topic words with the older row but disagrees on the value.
+        Such a row must be superseded instead of accumulating beside the new one.
+        The candidate sharing the most topic words wins; an ambiguous tie
+        supersedes nothing, because wrongly retiring a valid preference is worse
+        than leaving a redundant row behind.
+        """
+        new_topics = self._topic_words(f"{record.title} {record.content}")
+        if not new_topics:
+            return None
+        ranked: list[tuple[int, UserPreference]] = []
+        for preference in (
+            self._db.query(UserPreference)
+            .filter(
+                UserPreference.user_id == user_id,
+                UserPreference.is_active.is_(True),
+            )
+            .all()
+        ):
+            if exclude is not None and preference.id == exclude.id:
+                continue
+            old_topics = self._topic_words(f"{preference.key} {preference.value}")
+            overlap = len(new_topics & old_topics)
+            if overlap == 0:
+                continue
+            if self._normalize_content(preference.value) == self._normalize_content(record.content):
+                continue
+            ranked.append((overlap, preference))
+        if not ranked:
+            return None
+        ranked.sort(key=lambda item: -item[0])
+        if len(ranked) > 1 and ranked[0][0] == ranked[1][0]:
+            return None
+        return ranked[0][1]
+
+    @staticmethod
+    def _is_revision(messages: list[ConversationMessage]) -> bool:
+        """True when the user explicitly revised something they said before."""
+        for message in messages:
+            lowered = message.content.casefold()
+            if any(marker in lowered for marker in REVISION_MARKERS):
+                return True
+        return False
+
+    @staticmethod
+    def _topic_words(text: str) -> set[str]:
+        """Topic words of a preference, ignoring generic wording.
+
+        Singular forms are included so "favourite flowers" and "flower
+        preference" share the topic "flower".
+        """
+        words: set[str] = set()
+        for token in re.findall(r"[a-z0-9]+", text.casefold()):
+            if len(token) < 4 or token in PREFERENCE_TOPIC_STOPWORDS:
+                continue
+            words.add(token)
+            if len(token) > 4 and token.endswith("s"):
+                words.add(token[:-1])
+        return words
 
     async def _find_event_vector_duplicate(
         self,
@@ -1077,6 +1544,18 @@ class MemoryExtractionService:
                 return event
         return None
 
+    async def _delete_preference_vector(self, preference: UserPreference) -> None:
+        """Remove a superseded preference from the vector collection."""
+        try:
+            vector_db = await self._get_vector_db()
+            await asyncio.to_thread(
+                vector_db.delete,
+                PREFERENCE_COLLECTION,
+                [str(preference_point_id(preference.id))],
+            )
+        except Exception as exc:
+            logger.warning("Failed to remove vector for preference %d: %s", preference.id, exc)
+
     async def _index_preference(self, preference: UserPreference) -> bool:
         """Embed and upsert one preference in its dedicated vector collection."""
         try:
@@ -1089,7 +1568,7 @@ class MemoryExtractionService:
                 "confidence": preference.confidence,
                 "created_at": preference.created_at.isoformat() if preference.created_at else None,
             }
-            vector = await self._embed_text(f"{preference.key}\n{preference.value}")
+            vector = await self._embed_text(preference.value)
             vector_db = await self._get_vector_db()
             succeeded = await asyncio.to_thread(
                 vector_db.upsert,

@@ -319,6 +319,32 @@ async def lifespan(app: FastAPI):
             )
             start_memory_consolidation_job()
 
+        # Start the arq background worker in-process. Jobs enqueued through
+        # enqueue_task() (repo indexing, memory embedding, graph builds) are
+        # pushed to a Redis queue and only ever run if a worker consumes it.
+        # Without this the queue grows and the UI shows "queued" forever.
+        if "pytest" not in sys.modules:
+            try:
+                from arq.worker import Worker
+
+                from backend.app.tasks.worker import WorkerSettings
+
+                _arq_worker = Worker(
+                    functions=list(WorkerSettings.functions),
+                    cron_jobs=list(WorkerSettings.cron_jobs),
+                    redis_settings=WorkerSettings.redis_settings,
+                    keep_result=WorkerSettings.keep_result,
+                    keep_result_forever=WorkerSettings.keep_result_forever,
+                    on_startup=WorkerSettings.on_startup,
+                    on_shutdown=WorkerSettings.on_shutdown,
+                )
+                _arq_worker_task = asyncio.create_task(_arq_worker.async_run())
+                _background_tasks.add(_arq_worker_task)
+                _arq_worker_task.add_done_callback(_background_task_done)
+                logger.info("Background task worker started")
+            except Exception as e:
+                logger.warning("Background task worker failed to start: %s", e)
+
         yield
 
     except Exception as e:

@@ -78,7 +78,10 @@ class ExecutionEngine:
         # Execute
         try:
             result = self.registry.execute_sync(tool_name, params, confirmed=confirmed)
-            execution.result = result
+            # The stored/returned shape is a JSON object (frontend renders it
+            # as JSON). Agent tools return plain strings, so wrap anything
+            # that is not already an object under "output".
+            execution.result = result if isinstance(result, dict) else {"output": result}
             execution.status = "success"
         except ToolValidationError as e:
             execution.status = "failed"

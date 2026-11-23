@@ -200,8 +200,10 @@ export const indexing = {
 // ── Project ────────────────────────────────────────────────────────────────
 
 export const project = {
-  scan: () =>
-    apiFetch<ProjectInfo>("/awareness/project/scan"),
+  scan: (projectPath: string) =>
+    apiFetch<ProjectInfo>(
+      `/awareness/project/scan?project_path=${encodeURIComponent(projectPath)}`,
+    ),
 };
 
 // ── Repository ─────────────────────────────────────────────────────────────

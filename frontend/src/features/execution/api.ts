@@ -83,25 +83,25 @@ export const tools = {
     if (options?.confirmed !== undefined) qs.set("confirmed", String(options.confirmed));
     const qsStr = qs.toString();
     return apiFetch<ToolExecution>(
-      `/execution/tools/execute${qsStr ? `?${qsStr}` : ""}`,
+      `/tools/execute${qsStr ? `?${qsStr}` : ""}`,
       { method: "POST", body: { tool_name: toolName, parameters: parameters || {} } },
     );
   },
 
   executeWithRetry: (toolName: string, parameters?: Record<string, unknown>, maxRetries: number = 3) =>
     apiFetch<ToolExecution>(
-      `/execution/tools/execute-with-retry?max_retries=${maxRetries}`,
+      `/tools/execute-with-retry?max_retries=${maxRetries}`,
       { method: "POST", body: { tool_name: toolName, parameters: parameters || {} } },
     ),
 
   list: (category?: string) =>
-    apiFetch<ToolInfo[]>(`/execution/tools/list${category ? `?category=${category}` : ""}`),
+    apiFetch<ToolInfo[]>(`/tools/list${category ? `?category=${category}` : ""}`),
 
   getStats: () =>
-    apiFetch<ExecutionStats>("/execution/tools/stats"),
+    apiFetch<ExecutionStats>("/tools/stats"),
 
   getExecution: (executionId: number) =>
-    apiFetch<ToolExecution>(`/execution/tools/${executionId}`),
+    apiFetch<ToolExecution>(`/tools/${executionId}`),
 };
 
 // ── Workflows ──────────────────────────────────────────────────────────────

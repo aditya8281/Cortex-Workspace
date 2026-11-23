@@ -14,6 +14,22 @@ from backend.app.core.redis import redis_cache
 
 logger = logging.getLogger(__name__)
 
+# Credential endpoints get a strict brute-force bucket. Read-only auth
+# endpoints (/me bootstrap, /check-username) get their own bucket so they
+# cannot exhaust the login budget, and so normal page navigation
+# (one /me per load) never locks the user out of their own session.
+AUTH_CREDENTIAL_PATHS = (
+    "/api/v1/auth/login",
+    "/api/v1/auth/register",
+    "/api/v1/auth/refresh",
+    "/api/v1/auth/logout",
+)
+AUTH_READ_PATHS = (
+    "/api/v1/auth/me",
+    "/api/v1/auth/check-username",
+    "/api/v1/auth/ws-token",
+)
+
 # In-memory fallback for when Redis is down
 _fallback_store: dict[str, dict] = {}
 _fallback_lock = Lock()
@@ -43,8 +59,17 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
 
         is_auth_endpoint = request.url.path.startswith("/api/v1/auth")
         client_ip = request.client.host if request.client else "unknown"
-        key = f"ratelimit:{'auth:' if is_auth_endpoint else ''}{client_ip}"
-        max_req = min(self.max_requests, 10) if is_auth_endpoint else self.max_requests
+
+        if request.url.path in AUTH_CREDENTIAL_PATHS:
+            bucket, max_req = "cred", min(self.max_requests, 10)
+        elif request.url.path in AUTH_READ_PATHS:
+            bucket, max_req = "read", self.max_requests
+        elif is_auth_endpoint:
+            bucket, max_req = "auth", min(self.max_requests, 10)
+        else:
+            bucket, max_req = "api", self.max_requests
+
+        key = f"ratelimit:{bucket}:{client_ip}"
 
         try:
             current = await redis_cache.get(key) or {"count": 0, "window_start": time.time()}

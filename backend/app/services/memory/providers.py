@@ -117,14 +117,15 @@ class PreferencesProvider:
     @staticmethod
     def _rendered_value(preference: UserPreference) -> str:
         """Render one preference with a compact, readable description."""
-        if preference.kind == "style":
+        if preference.kind in ("style", "constraint"):
             label = _PREFERENCE_STYLE_KEY_LABELS.get(
                 preference.key,
                 preference.key.replace("_", " ").capitalize(),
             )
+            # The value carries what the constraint actually says. Rendering
+            # the label alone left the agent with "Database preference" and
+            # no idea which database was meant.
             return f"{label}: {preference.value}"
-        if preference.kind == "constraint":
-            return preference.key.replace("_", " ").capitalize()
         return preference.value
 
     @staticmethod
