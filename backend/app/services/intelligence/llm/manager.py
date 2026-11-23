@@ -84,18 +84,30 @@ class LLMManager:
         return await provider.default_model()
 
     async def resolve_context_window(self, model: str | None = None, db=None) -> int:
-        """Resolve model context length from catalog, provider, then safe fallback."""
-        catalog_window = self._catalog_context_window(model, db)
-        if catalog_window is not None:
-            return catalog_window
+        """Resolve model context length from the provider, then catalog, then fallback.
 
+        The provider reports the model's live capability. The catalog holds
+        family-level defaults scraped from a model library, which can be far
+        smaller than the real window (qwen3:8b: 4096 in the catalog vs 40960
+        reported by Ollama). A wrong window collapses the chat budget and
+        silently drops the whole system prompt.
+        """
+        provider_window: int | None = None
         try:
             provider = await self._get_active()
             reported = await provider.context_window(model)
             if reported and reported > 0:
-                return int(reported)
+                provider_window = int(reported)
         except Exception as exc:
             logger.debug("Provider context lookup failed for %s: %s", model, exc)
+
+        catalog_window = self._catalog_context_window(model, db)
+        if provider_window is not None and catalog_window is not None:
+            return max(provider_window, catalog_window)
+        if provider_window is not None:
+            return provider_window
+        if catalog_window is not None:
+            return catalog_window
 
         fallback = int(settings.LLM_CONTEXT_SIZE)
         return fallback if fallback > 0 else 8192

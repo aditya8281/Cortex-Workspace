@@ -27,17 +27,22 @@ token refresh + CSRF), `memlib.py` (conversation/SSE + DB snapshot helpers),
 | Hypothetical / secret rejection | Yes | Yes | Pass |
 | Fact → long-term memory + injection | Yes | Yes | Pass 4/4 |
 | Deletion (episodic + long-term) | Yes | Yes | Pass |
-| Consolidation (periodic merge/decay/prune) | Yes | — | Pass (156 runs) |
+| Consolidation (periodic merge/decay/prune) | Yes | — | Pass (85 runs) |
 | Persistence across logout/login and app restart | Yes | Yes | Pass |
 | User isolation (search, repos, memories) | Yes | Yes | Pass 3/3 |
 | Background job execution (arq) | Yes | Yes | Pass |
 | Execution tools API (list/execute) | Yes | Yes | Pass |
-| Frontend: all 25 routes load, no 4xx/5xx | — | Yes | Pass |
+| Frontend: all 24 routes load, no 4xx/5xx | — | Yes | Pass |
 | Frontend: Memory page (list/search/delete) | Yes | Yes | Pass |
+| Frontend: Notifications page (unread → mark read) | Yes | Yes | Pass |
 | Frontend: chat sends + renders agent reply | Yes | Yes | Pass |
 | Memory domain full sweep (9 phases, ~120 calls) | Yes | — | Pass (exit 0) |
-| File lifecycle (index → retrieve → vault upload → delete) | Yes | Yes | Pass 12/12 |
+| File lifecycle (index → retrieve → vault upload → delete) | Yes | Yes | Pass 11/11 |
 | Agents / tools / planning / workflows / models / notifications / privacy / users | Yes | — | Pass 48/48 |
+| Awareness / errors / hypothesis / privacy / profile / sync / confidence / working memory | Yes | — | Pass 76/76 |
+| Agent runs (start → steps → complete → notify) | Yes | Yes | Pass |
+| **API operation coverage** (live OpenAPI) | — | — | **264/264 mapped to a suite** |
+| **Frontend route coverage** | — | — | **24/24 mapped, 0 “Coming soon” placeholders** |
 
 ## Bugs found and fixed
 
@@ -76,6 +81,14 @@ token refresh + CSRF), `memlib.py` (conversation/SSE + DB snapshot helpers),
 | 31 | Learned facts are treated as facts | Agent answered *"No, you don't currently own any pets"* / *"hypothetically owns two cats"* despite `KNOWN FACTS — Pet Ownership: User has two cats` | Every context block was wrapped in `<UNTRUSTED_SOURCE_DATA>` ("Extract factual information only"), so the agent discounted the user's own memories | Trust split in `assembly.py`: learned memory (`profile`/`preferences`/`memories`) renders in `<USER_MEMORY>` as the user's prior statements; retrieved third-party content stays untrusted |
 | 32 | Earlier conversations cannot contradict a memory | The agent's own earlier wrong answer was fed back as context and overrode the memory | Conversation summaries were built from **both** roles and injected as "PAST CONVERSATIONS" | Summarizer now summarizes the user's side; past-conversation blocks carry an instruction that assistant replies are not facts |
 | 33 | Hypotheticals are never stored | *"Would buy a boat in Norway if ever wins the lottery"* was stored (the guard only matched "if i ever") | Literal marker list was too narrow | Conditional-clause patterns added (`if ever`, `were to`, `someday`, `if <pronoun> … would/win`, …) — verified 5/5 hypotheticals caught, 0/4 real preferences misflagged |
+| 34 | The app starts promptly | Startup took **3.5 minutes** before the port was bound | The library scrape (~270 page fetches + regex parsing) ran on the API event loop and starved the lifespan | Scrape moved to its own thread/loop — startup now **5 s** |
+| 35 | An agent run completes | Run stayed `running` forever; the UI never stopped spinning | The legacy Planner→Executor path completed its steps but never called `_finalize_run` | Legacy path finalizes the run (status, output, completion time, notification) |
+| 36 | Starting a run creates one run | Every request created **two** rows — the returned one stayed `pending` while the work ran on a duplicate | The API created a run and `run_agent` created another | `run_agent` accepts the existing run; the background worker reuses it |
+| 37 | Notifications are ever created | The list was always empty | `create_notification()` had **no callers** and no producer existed | Agent-run completion now notifies the owner; `/notifications` page added (was a 404 route) |
+| 38 | Search returns relevant documents | Every query returned the same documents (scores were RRF rank positions: 0.0164, 0.0161 …) and the agent cited them for unrelated questions | No similarity floor, and the reported score was a rank, not a relevance | Vector hits below `RAG_MIN_VECTOR_SCORE` (0.5) are dropped; the score now reflects relevance (0.755 for a match, nothing for an unrelated query) |
+| 39 | The agent keeps its instructions | The agent refused tool calls ("I cannot access real-time data") and ignored memory — while the same prompt called the tool when sent directly | The context window came from the catalog's family default (4096) instead of the model's real window (40960) → budget `4096−2048−5959 < 0` → **the assembler returned an empty system prompt**: no personality, no tool rules, no memory | Window resolution now prefers the provider's live value; the budget always reserves room for the protocol prompt; the assembler never returns an empty prompt |
+| 40 | Past conversations don't teach the agent to refuse | Each refusal was summarised ("the assistant explained that it could not access real-time data") and injected back as context — a self-reinforcing loop | The summarizer summarised **both** roles | Summaries are built from the user's turns only |
+| 41 | The user's own statements win | A retrieved document ("vector_db: Qdrant") overrode the user's stated memory ("CockroachDB for the Orion project") | Retrieved content came last in the prompt and preferences were not ranked by relevance | User memory renders last, an explicit precedence rule was added, and preferences are ranked by overlap with the current question |
 
 ## Verified working (evidence)
 

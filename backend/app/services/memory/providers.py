@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -25,11 +26,59 @@ from backend.app.services.memory.retrieval import CONVERSATION_RESULT_LIMIT, Mem
 logger = logging.getLogger(__name__)
 
 PROVIDER_PRIORITIES: dict[str, int] = {
-    "profile": 10,
-    "preferences": 20,
-    "memories": 30,
-    "past_conversations": 40,
-    "rag": 50,
+    # Lower priority renders earlier. The user's own statements come last so
+    # they sit closest to the question — retrieved documents kept overriding
+    # what the user had actually told the agent.
+    "rag": 10,
+    "past_conversations": 20,
+    "profile": 30,
+    "preferences": 40,
+    "memories": 50,
+}
+
+# Words too common to signal that a preference is relevant.
+_PREFERENCE_QUERY_STOPWORDS = {
+    "the",
+    "and",
+    "for",
+    "with",
+    "that",
+    "this",
+    "what",
+    "which",
+    "when",
+    "where",
+    "who",
+    "how",
+    "why",
+    "did",
+    "does",
+    "do",
+    "are",
+    "was",
+    "were",
+    "has",
+    "have",
+    "had",
+    "you",
+    "your",
+    "our",
+    "use",
+    "used",
+    "using",
+    "one",
+    "any",
+    "all",
+    "can",
+    "would",
+    "should",
+    "could",
+    "tell",
+    "know",
+    "please",
+    "about",
+    "from",
+    "into",
 }
 
 PREFERENCE_PROVIDER_TOKEN_LIMIT = 600
@@ -153,6 +202,26 @@ class PreferencesProvider:
                 .limit(PREFERENCE_PROVIDER_MAX_ROWS)
                 .all()
             )
+
+        # Rank by how well each preference matches what was just asked. A
+        # project-specific preference ("the Orion project uses CockroachDB")
+        # must outrank a general one ("for all work I prefer PostgreSQL"),
+        # otherwise the agent answers with the general rule.
+        query_tokens = {
+            token
+            for token in re.findall(r"[a-z0-9]{3,}", (request.user_message or "").casefold())
+            if token not in _PREFERENCE_QUERY_STOPWORDS
+        }
+        if query_tokens:
+
+            def _relevance(preference: UserPreference) -> tuple[int, float, float]:
+                text = f"{preference.key} {preference.value}".casefold()
+                tokens = set(re.findall(r"[a-z0-9]{3,}", text))
+                overlap = len(query_tokens & tokens)
+                seen = preference.last_seen_at.timestamp() if preference.last_seen_at else 0.0
+                return (overlap, preference.confidence, seen)
+
+            preferences = sorted(preferences, key=_relevance, reverse=True)
 
         selected: list[tuple[UserPreference, str]] = []
         groups: dict[str, list[str]] = {}

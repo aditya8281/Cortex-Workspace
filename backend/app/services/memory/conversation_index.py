@@ -722,18 +722,23 @@ class ConversationIndexer:
         from backend.app.services.intelligence.llm.manager import llm_manager
         from backend.app.services.intelligence.llm.provider import LLMMessage
 
-        conversation_text = "\n".join(f"{message.role}: {message.content}" for message in messages)
+        # Summarize what the USER said. The assistant's turns are excluded on
+        # purpose: a past reply (especially a wrong one, like "I cannot access
+        # real-time data") was being injected back as context and taught the
+        # model to repeat the same refusal.
+        user_messages = [message for message in messages if message.role == "user" and message.content.strip()]
+        source = user_messages or list(messages)
+        conversation_text = "\n".join(f"user: {message.content}" for message in source)
         try:
             result = await llm_manager.chat(
                 [
                     LLMMessage(
                         role="system",
                         content=(
-                            "Summarize this conversation for future cross-chat recall. "
-                            "Summarize what the USER said and what was established between "
-                            "the two of you. Do NOT report the assistant's own replies, "
-                            "guesses, hypotheticals or suggestions as facts about the user — "
-                            "assistant turns are shown only as context. "
+                            "Summarize what the USER said in this conversation, for future "
+                            "cross-chat recall of the user's topics and requests. "
+                            "Only the user's own words are shown. "
+                            "Do NOT include the assistant's replies, guesses or conclusions. "
                             "Return raw JSON only matching this strict schema:\n"
                             f"{json.dumps(SUMMARY_RESPONSE_SCHEMA, indent=2, sort_keys=True)}\n"
                             "Summary must be one paragraph under 300 tokens. "

@@ -9,6 +9,10 @@ from backend.app.agents.token_counter import count_message_tokens
 from backend.app.core.config import settings
 from backend.app.services.intelligence.llm.provider import LLMMessage
 
+# The protocol prompt (personality, tool rules, memory context) must always
+# fit inside the model's window.
+MIN_PROTOCOL_PROMPT_TOKENS = 2048
+
 DEFAULT_TOOL_NEXT_STEP = (
     "Answer the user's question using this result. Do not call another tool "
     "unless you are certain more information is needed."
@@ -34,7 +38,14 @@ class ChatWindowBudget:
         tool_rule_tokens: int,
         max_tool_iterations: int | None = None,
     ) -> ChatWindowBudget:
-        """Build a budget from model metadata and chat configuration."""
+        """Build a budget from model metadata and chat configuration.
+
+        The protocol prompt (personality, tool rules, memory) must always fit:
+        if the model's window is too small for the reserved output plus the
+        tool-iteration reserve, the iteration reserve is reduced rather than
+        the prompt being dropped. Dropping it leaves the model with no
+        instructions at all — it stops calling tools and stops using memory.
+        """
         window = max(0, int(context_window))
         reserved_output_tokens = max(
             int(requested_max_tokens),
@@ -44,6 +55,19 @@ class ChatWindowBudget:
         iterations = int(settings.CHAT_MAX_TOOL_ITERATIONS) if max_tool_iterations is None else int(max_tool_iterations)
         iteration_reserve = max(0, int(settings.CHAT_TOOL_ITERATION_RESERVE_TOKENS))
         tool_overhead_tokens = max(0, int(tool_rule_tokens)) + (max(0, iterations) * iteration_reserve)
+
+        # Keep room for the protocol prompt.
+        available_for_prompt = window - reserved_output_tokens - tool_overhead_tokens
+        if available_for_prompt < MIN_PROTOCOL_PROMPT_TOKENS:
+            max_overhead = max(0, window - reserved_output_tokens - MIN_PROTOCOL_PROMPT_TOKENS)
+            iteration_budget = max(0, max_overhead - int(tool_rule_tokens))
+            if iterations > 0 and iteration_budget > 0:
+                iteration_reserve = min(iteration_reserve, iteration_budget // iterations)
+            else:
+                iterations = 0
+                iteration_reserve = 0
+            tool_overhead_tokens = min(tool_overhead_tokens, max_overhead)
+
         return cls(
             context_window=window,
             reserved_output_tokens=reserved_output_tokens,
