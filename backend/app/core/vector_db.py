@@ -158,6 +158,7 @@ class VectorDB:
         limit: int = 10,
         filter_payload: dict | None = None,
         exclude_payload: dict | None = None,
+        score_threshold: float | None = None,
     ) -> list[dict]:
         client = self._require_client()
         if client is None:
@@ -193,6 +194,7 @@ class VectorDB:
                 query=query,
                 limit=limit,
                 query_filter=query_filter,
+                score_threshold=score_threshold,
             )
             qdrant_circuit_breaker.record_success()
             return [{"id": p.id, "score": p.score, "payload": p.payload or {}} for p in result.points]

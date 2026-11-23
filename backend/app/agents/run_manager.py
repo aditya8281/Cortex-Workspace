@@ -98,18 +98,24 @@ class AgentRunManager:
         agent_id: int,
         user_id: int,
         input_text: str,
+        run: AgentRun | None = None,
     ) -> AgentRun:
         """Execute an agent run.
 
         When CORTEX_NEW_AGENT_LOOP is True, dispatches to the new streaming
         agent loop (loop.py). Otherwise uses the legacy Planner→Executor path.
+
+        Pass *run* to execute a run record that already exists — the API
+        creates one so it can return its id immediately. Creating a second row
+        here left the caller's run stuck at "pending" while the work happened
+        on a duplicate.
         """
         agent = self.get_agent(agent_id)
         if not agent:
             raise ValueError(f"Agent {agent_id} not found")
 
-        # Create run record
-        run = self.create_run(agent_id, user_id, input_text)
+        if run is None:
+            run = self.create_run(agent_id, user_id, input_text)
         run.status = "running"
         self.db.commit()
 
@@ -159,6 +165,9 @@ class AgentRunManager:
                 await self._emit_step_event(step)
 
             self._save_final_snapshot(run)
+            # Finalize the run: without this it stayed "running" forever and
+            # the owner was never notified.
+            self._finalize_run(run, results[-1] if results else (run.output or ""))
             await self._emit(
                 {
                     "type": "done",
@@ -292,6 +301,7 @@ class AgentRunManager:
         run.output = output
         run.completed_at = datetime.now(timezone.utc)
         self.db.commit()
+        self._notify(run, "agent_completed", "Agent run finished", (output or "")[:200])
 
     def _fail_run(self, run: AgentRun) -> None:
         """Mark a run as failed."""
@@ -299,6 +309,26 @@ class AgentRunManager:
         run.error = "Agent execution failed"
         run.completed_at = datetime.now(timezone.utc)
         self.db.commit()
+        self._notify(run, "agent_failed", "Agent run failed", "The agent run did not complete.")
+
+    def _notify(self, run: AgentRun, notification_type: str, title: str, message: str) -> None:
+        """Tell the owner that their agent run finished.
+
+        Nothing else creates notifications, so without this the notification
+        list is always empty.
+        """
+        try:
+            from backend.app.services.interaction.notifications import create_notification
+
+            create_notification(
+                self.db,
+                run.user_id,
+                notification_type,
+                title,
+                message or "The run finished.",
+            )
+        except Exception as exc:
+            logger.warning("Failed to create agent-run notification: %s", exc)
 
     def _save_final_snapshot(self, run: AgentRun) -> None:
         """Save a final state snapshot for crash recovery."""

@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from sqlalchemy.orm import Session
 
 from backend.app.core.circuit_breaker import qdrant_circuit_breaker
+from backend.app.core.config import settings
 from backend.app.core.vector_db import VectorDB, get_vector_db
 from backend.app.models.awareness.repo_index import RepoIndex
 from backend.app.services.intelligence.embedding_service import EmbeddingService, get_embedding_service
@@ -135,6 +136,11 @@ class HybridRetrievalV2:
                     query_vector,
                     limit=limit,
                     filter_payload=filter_payload,
+                    # Drop weak matches before they enter the candidate pool.
+                    # Without a floor, every query returned the same handful of
+                    # documents (RRF ranks 1/61, 1/62 …) and the agent cited
+                    # them as sources for unrelated questions.
+                    score_threshold=settings.RAG_MIN_VECTOR_SCORE,
                 )
 
                 for hit in hits:
@@ -250,11 +256,16 @@ class HybridRetrievalV2:
     ) -> list[RetrievalResult]:
         doc_scores: dict[str, float] = {}
         doc_results: dict[str, RetrievalResult] = {}
+        # Keep the strongest raw relevance per document so the reported score
+        # means something. The RRF value alone is only a rank position
+        # (1/61, 1/62 …) and looked like "0.016 = 1.6% relevant".
+        raw_relevance: dict[str, float] = {}
 
         for _source_name, results in source_results.items():
             for rank, result in enumerate(results):
                 key = self._result_key(result)
                 rrf_score = 1.0 / (K_RRF + rank + 1)
+                raw_relevance[key] = max(raw_relevance.get(key, 0.0), float(result.score or 0.0))
 
                 if key in doc_scores:
                     doc_scores[key] += rrf_score
@@ -265,9 +276,15 @@ class HybridRetrievalV2:
         sorted_keys = sorted(doc_scores.keys(), key=lambda k: doc_scores[k], reverse=True)
 
         merged = []
+        top_score = doc_scores[sorted_keys[0]] if sorted_keys else 0.0
         for key in sorted_keys[:limit]:
             result = doc_results[key]
-            result.score = doc_scores[key]
+            relevance = raw_relevance.get(key, 0.0)
+            if top_score:
+                # Rank (relative RRF) x how well the document actually matched.
+                result.score = round((doc_scores[key] / top_score) * relevance, 6)
+            else:
+                result.score = 0.0
             merged.append(result)
 
         return merged

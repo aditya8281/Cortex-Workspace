@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import sys
+import threading
 from collections.abc import Coroutine
 from pathlib import Path
 from typing import Any
@@ -245,7 +246,16 @@ async def lifespan(app: FastAPI):
             try:
                 from backend.app.services.intelligence.library_scraper import scrape_library_background
 
-                _start_background_task(scrape_library_background())
+                # Run it on its own thread and event loop. The scrape fetches
+                # and regex-parses ~270 pages; on the API loop that starved
+                # startup for over two minutes.
+                def _run_library_scrape() -> None:
+                    try:
+                        asyncio.run(scrape_library_background())
+                    except Exception as exc:
+                        logger.warning("Library scrape failed: %s", exc)
+
+                threading.Thread(target=_run_library_scrape, name="library-scrape", daemon=True).start()
                 logger.info("Library scrape started in background")
             except Exception as e:
                 logger.warning("Failed to start library scrape: %s", e)

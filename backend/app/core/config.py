@@ -152,6 +152,11 @@ class Settings(BaseSettings):
     RATE_LIMIT_REQUESTS: int = 100
     RATE_LIMIT_WINDOW_SECONDS: int = 60
 
+    # Minimum vector similarity for a document chunk to be considered a
+    # retrieval hit. Below this the chunk is noise and must not be injected
+    # into the prompt (the agent would cite it for unrelated questions).
+    RAG_MIN_VECTOR_SCORE: float = 0.5
+
     # Logging
     LOG_FILE_PATH: str = Field(
         default="logs/cortex.log", description="Path to log file (relative to project root or absolute)"
