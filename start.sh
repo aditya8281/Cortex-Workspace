@@ -73,6 +73,18 @@ case ":$PATH:" in
   *) export PATH="$LOCAL_BIN:$PATH" ;;
 esac
 
+# Read a key from .env (last assignment wins)
+env_value() {
+    local key="$1"
+    [ -f "$ROOT_DIR/.env" ] || return 0
+    sed -n "s/^${key}=//p" "$ROOT_DIR/.env" | tail -1
+}
+
+# Read the port out of a URL-style env value (redis://host:port/db, postgresql://...)
+url_port() {
+    echo "$1" | sed -nE 's#.*:([0-9]+)(/.*)?$#\1#p' | head -1
+}
+
 # Find an available port starting from $1
 find_port() {
     local start="${1:-}"
@@ -182,13 +194,28 @@ _start_pg_native() {
         ok "Database cluster initialized."
     fi
 
-    # Stop a live stale PG owning our data dir, then clear any lock files
-    # left by a process that died without a clean shutdown. Both
-    # postmaster.pid and the unix-socket lock block the next start.
-    local old_pid=""
+    # If .env already points at a healthy database, keep using it.
+    _pg_env_port=$(url_port "$(env_value DATABASE_URL)")
+    if [ -n "$_pg_env_port" ] && \
+       "$PG_BIN_DIR/pg_isready" -h 127.0.0.1 -p "$_pg_env_port" -q 2>/dev/null; then
+        CORTEX_PG_PORT="$_pg_env_port"
+    fi
+
+    # A PostgreSQL that owns our data dir and is still healthy is serving a
+    # running instance — reuse it instead of stopping it. Killing it left the
+    # app without a database and pointed .env at a port nothing listened on.
+    local old_pid="" old_port=""
     [ -f "$CORTEX_PG_DATA/postmaster.pid" ] && \
         old_pid=$(head -1 "$CORTEX_PG_DATA/postmaster.pid" 2>/dev/null || echo "")
     if [ -n "$old_pid" ] && kill -0 "$old_pid" 2>/dev/null; then
+        old_port=$(tr '\0' ' ' < "/proc/$old_pid/cmdline" 2>/dev/null | \
+            grep -oE '\-p ?[0-9]+' | head -1 | grep -oE '[0-9]+')
+        if [ -n "$old_port" ] && \
+           "$PG_BIN_DIR/pg_isready" -h 127.0.0.1 -p "$old_port" -q 2>/dev/null; then
+            ok "PostgreSQL already running on port $old_port (owns our data dir) — reusing it."
+            CORTEX_PG_PORT="$old_port"
+            return 0
+        fi
         warn "Stopping stale PostgreSQL (PID $old_pid) owning our data dir..."
         "$PG_BIN_DIR/pg_ctl" -D "$CORTEX_PG_DATA" stop -m fast > /dev/null 2>&1 || true
         # Wait for actual stop
@@ -249,6 +276,11 @@ ensure_postgres
 # ── Phase 0c: Qdrant Vector Database ───────────────────────────────────
 
 QDRANT_PORT=$(find_port 6333)
+_qdrant_env_port=$(env_value QDRANT_PORT)
+if [ -n "$_qdrant_env_port" ] && \
+   curl -sf "http://127.0.0.1:${_qdrant_env_port}/healthz" >/dev/null 2>&1; then
+    QDRANT_PORT="$_qdrant_env_port"
+fi
 QDRANT_DIR="$ROOT_DIR/CortexMemory/qdrant"
 QDRANT_PID=""
 
@@ -372,6 +404,11 @@ ensure_qdrant || true
 # ── Phase 0d: Redis ──────────────────────────────────────────────────
 
 REDIS_PORT=$(find_port 6379)
+_redis_env_port=$(url_port "$(env_value REDIS_URL)")
+if [ -n "$_redis_env_port" ] && \
+   redis-cli -p "$_redis_env_port" ping 2>/dev/null | grep -q PONG; then
+    REDIS_PORT="$_redis_env_port"
+fi
 REDIS_DIR="$ROOT_DIR/CortexMemory/redis"
 REDIS_PID=""
 
@@ -553,6 +590,11 @@ fi
 
 # ── Phase 2: Database migrations ───────────────────────────────────────
 header "[Phase 2/5] Applying database migrations..."
+if ! "$PG_BIN_DIR/psql" -h 127.0.0.1 -p "$CORTEX_PG_PORT" -U postgres -d postgres -tAc "SELECT 1" >/dev/null 2>&1; then
+    fail "Cannot connect to PostgreSQL on port $CORTEX_PG_PORT."
+    fail "Check $CORTEX_PG_LOG — the data dir may be owned by another process."
+    exit 1
+fi
 uv run alembic upgrade head
 ok "Migrations applied."
 

@@ -233,6 +233,14 @@ class PreferencesProvider:
 
         preferences = sorted(preferences, key=_relevance, reverse=True)
 
+        # Only inject preferences that bear on the question, plus the
+        # response-style ones (those apply to every answer). Injecting all of
+        # them made the agent bring up unrelated topics — "roses" while the
+        # user asked for the capital of Portugal.
+        if query_tokens:
+            relevant = [p for p in preferences if _relevance(p)[0] > 0 or p.kind == "style"]
+            preferences = relevant or [p for p in preferences if p.kind == "style"]
+
         selected: list[tuple[UserPreference, str]] = []
         groups: dict[str, list[str]] = {}
         estimated_tokens = 0

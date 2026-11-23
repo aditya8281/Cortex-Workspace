@@ -22,7 +22,7 @@ def check(name, cond, detail=""):
 
 
 def snapshot(tag):
-    rows = db_snapshot(14)
+    rows = db_snapshot()
     print(f"\n  --- DB snapshot {tag} ---")
     for r in rows:
         print(f"    {r}")

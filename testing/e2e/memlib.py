@@ -95,9 +95,18 @@ def wait_for_memories(s, needle, timeout=90, endpoints=None):
     return False, seen
 
 
-def db_snapshot(user_id):
+def current_user_id() -> int:
+    """The id of the logged-in test user (databases get reset, ids do not)."""
+    r = call("GET", "/auth/me", session())
+    return int((r.json() or {}).get("id") or 0)
+
+
+def db_snapshot(user_id=None):
     """Read the memory tables for a user directly from Postgres."""
     import subprocess
+
+    if user_id is None:
+        user_id = current_user_id()
 
     sql = (
         "select 'LTM ' || coalesce(category,'?') || ' | ' || coalesce(title,'?') || ' | ' || coalesce(content,'?') "

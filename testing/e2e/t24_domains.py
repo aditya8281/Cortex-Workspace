@@ -6,17 +6,19 @@ import sys
 import time
 
 sys.path.insert(0, "/home/adi/Desktop/Cortex-Workspace/testing/e2e")
-from client import call, session  # noqa: E402
+from client import call, session_for  # noqa: E402
 
-S = session()
+# The primary test account, with its own cookie jar (the shared cookie file
+# may hold another account's cookies).
+S = session_for("e2e_qa_20261123", "QaTest!20261123x")
 RESULTS = []
 import time as _t
 MARK = f"ZEBRAFISH-DOMAIN-{int(_t.time())}"
 
 
-def call2(method, path, **kw):
+def call2(method, path, sess=None, **kw):
     for attempt in range(6):
-        r = call(method, path, S, **kw)
+        r = call(method, path, sess or S, **kw)
         if r.status_code != 429 or attempt == 5:
             return r
         time.sleep(12)
@@ -108,9 +110,15 @@ no5xx("privacy models settings", call2("GET", "/privacy/models/settings"), expec
 no5xx("privacy export create", call2("POST", "/privacy/export/create", json_body={}), expect=[200, 201, 400, 422])
 
 print("\n[8] USER ISOLATION")
-r = call2("GET", "/users")
+# The first account on a fresh database is an admin, so use the second
+# (regular) account for the isolation checks.
+s_nonadmin = session_for("e2e_qa_iso_b", "QaTest!20261123x")
+r = call2("GET", "/users", s_nonadmin)
 no5xx("users list is admin-only", r, expect=[403])
 check("non-admin cannot list users", r.status_code == 403, f"status={r.status_code}")
+
+r_admin = call2("GET", "/users")
+check("admin can list users", r_admin.status_code == 200, f"status={r_admin.status_code}")
 users = r.json() if r.status_code == 200 else []
 lst = users.get("users") if isinstance(users, dict) else users
 mine = [u for u in (lst or []) if u.get("id") == 14]
@@ -119,10 +127,10 @@ print(f"   (users visible: {len(lst or [])}, mine={len(mine)}, others={len(other
 check("users list does not leak other users' emails", not any("email" in u for u in (others or [])), f"others={len(others)}")
 if others:
     oid = others[0]["id"]
-    r = call2("GET", f"/users/{oid}")
-    check("cannot read another user profile", r.status_code in (403, 404), f"status={r.status_code}")
-    r = call2("PUT", f"/users/{oid}", json_body={"full_name": "hacked"})
-    check("cannot modify another user", r.status_code in (403, 404), f"status={r.status_code}")
+    r = call2("GET", f"/users/{oid}", s_nonadmin)
+    check("non-admin cannot read another user profile", r.status_code in (403, 404), f"status={r.status_code}")
+    r = call2("PUT", f"/users/{oid}", s_nonadmin, json_body={"full_name": "hacked"})
+    check("non-admin cannot modify another user", r.status_code in (403, 404), f"status={r.status_code}")
 
 print("\n=== SUMMARY ===")
 for n, st, d in RESULTS:
