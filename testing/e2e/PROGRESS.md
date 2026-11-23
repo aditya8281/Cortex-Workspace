@@ -36,8 +36,8 @@ token refresh + CSRF), `memlib.py` (conversation/SSE + DB snapshot helpers),
 | Frontend: Memory page (list/search/delete) | Yes | Yes | Pass |
 | Frontend: chat sends + renders agent reply | Yes | Yes | Pass |
 | Memory domain full sweep (9 phases, ~120 calls) | Yes | — | Pass (exit 0) |
-| Knowledge / RAG / file lifecycle | Yes | — | Delegated, in progress |
-| Agents / models / downloads / privacy | Yes | — | Delegated, in progress |
+| File lifecycle (index → retrieve → vault upload → delete) | Yes | Yes | Pass 12/12 |
+| Agents / tools / planning / workflows / models / notifications / privacy / users | Yes | — | Pass 48/48 |
 
 ## Bugs found and fixed
 
@@ -70,6 +70,9 @@ token refresh + CSRF), `memlib.py` (conversation/SSE + DB snapshot helpers),
 | 25 | Memory graph stays inside the caller's graph | `/graph/node/{id}/connections` and `/graph/path/...` traversed every user's nodes | Service walked the graph without an owner filter | `get_connections`/`find_path` accept `user_id` and filter edges/nodes by owner |
 | 26 | Creating an edge with unknown nodes is a 4xx | `POST /memory/graph/edge` → **500** + connection reset | No existence check → foreign-key violation | Endpoint verifies both nodes exist and belong to the caller → 404 |
 | 27 | Memory search finds memories by natural query | `GET /memory/episodic/search?query=payment service production` missed *"deployed the payment service **to** production"* | Raw substring `ILIKE` of the whole query | Token-AND matching in episodic + semantic search |
+| 28 | Vault file search works | `POST /privacy/vault/search` → **500** + connection reset | Endpoint returned a bare list; the response model declares `{"results": [...]}` | Wrap the results in the declared shape |
+| 29 | Repo status reports the chunk count | `total_chunks: 0` for a fully indexed repo | Indexer set the count to chunks *created this run*, so a re-index of unchanged files reset it | Count the repo's actual `code_chunks` rows |
+| 30 | Duplicate agent name is explained | Any creation error returned a generic "Failed to create agent" | `IntegrityError` was swallowed | Duplicate names now return 409 naming the agent |
 
 ## Verified working (evidence)
 
@@ -92,7 +95,7 @@ token refresh + CSRF), `memlib.py` (conversation/SSE + DB snapshot helpers),
 
 ## Not yet verified
 
-- Notifications: backend API exists, no frontend page (`/notifications` → 404) and no route in `frontend/src/app/`.
-- Knowledge / RAG / file lifecycle end-to-end (upload → parse → chunk → embed → vector → retrieve → delete) — delegated, not confirmed.
-- Agents / models / downloads / privacy endpoint sweep — delegated, not confirmed.
-- Model download flow end-to-end (only queue/list plumbing was exercised).
+- Notifications: backend API works (list/read-all verified), but there is no frontend page (`/notifications` → 404) and no route in `frontend/src/app/`.
+- Model download flow end-to-end — only the queue/list/history/cancel plumbing was exercised; no multi-GB download was started.
+- Multi-page PDF ingestion — the indexer handled TXT/MD/CSV/JSON in the fixtures; a generated PDF was not produced in this environment.
+- The delegated sub-agents were repeatedly killed by an upstream provider 429, so their sweeps were replaced by the scripts in `testing/e2e/` (t10, t23, t24).

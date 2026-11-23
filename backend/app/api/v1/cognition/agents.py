@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import func
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from backend.app.agents.run_manager import AgentRunManager
@@ -418,6 +419,11 @@ def create_agent(
                 "updated_at": agent.updated_at.isoformat() if agent.updated_at else None,
             },
         }
+    except IntegrityError as e:
+        # Agent names are unique — say so instead of a generic failure.
+        db.rollback()
+        logger.warning("Agent name conflict on create: %s", e)
+        raise HTTPException(status_code=409, detail=f"Agent '{payload.name}' already exists")
     except Exception as e:
         logger.error("Failed to create agent: %s", e)
         raise HTTPException(status_code=400, detail="Failed to create agent")
