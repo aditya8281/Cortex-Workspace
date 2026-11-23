@@ -82,6 +82,7 @@ async def index_repo_task(ctx: dict, repo_id: int, force: bool = False) -> dict[
     try:
         indexer = IncrementalIndexer(db)
         result = indexer.index_repo(repo_id, force=force)
+        documents = _index_repo_documents(db, repo_id, force=force)
         return {
             "status": "success",
             "repo_id": result.repo_id,
@@ -89,12 +90,50 @@ async def index_repo_task(ctx: dict, repo_id: int, force: bool = False) -> dict[
             "files_indexed": result.files_indexed,
             "files_skipped": result.files_skipped,
             "chunks_created": result.chunks_created,
+            "documents_indexed": documents,
         }
     except Exception as e:
         logger.error("Failed to index repo %d: %s", repo_id, e)
         return {"status": "error", "message": str(e)}
     finally:
         db.close()
+
+
+def _index_repo_documents(db, repo_id: int, force: bool = False) -> int:
+    """Index the non-code files of a repository as documents.
+
+    The code indexer only walks source-code extensions, so PDFs, spreadsheets,
+    plain text and other documents were silently skipped. This routes them
+    through the document indexer (which parses them) and records the repo
+    owner so retrieval stays scoped to that user.
+    """
+    from pathlib import Path
+
+    from backend.app.models.awareness.repo_index import RepoIndex
+    from backend.app.services.memory.document_indexer import DocumentIndexer
+
+    repo = db.get(RepoIndex, repo_id)
+    if repo is None:
+        return 0
+    root = Path(repo.repo_path)
+    if not root.is_dir():
+        return 0
+
+    from backend.app.services.memory.incremental_indexer import TRACKED_EXTENSIONS
+
+    indexer = DocumentIndexer(db)
+    indexed = 0
+    for path in sorted(root.rglob("*")):
+        if not path.is_file() or path.name.startswith("."):
+            continue
+        if path.suffix.lower() in TRACKED_EXTENSIONS:
+            continue  # handled by the code indexer
+        try:
+            if indexer.index_file(str(path), force=force, user_id=repo.user_id):
+                indexed += 1
+        except Exception as exc:
+            logger.warning("Document indexing failed for %s: %s", path, exc)
+    return indexed
 
 
 async def build_graph_task(ctx: dict, repo_id: int) -> dict[str, Any]:

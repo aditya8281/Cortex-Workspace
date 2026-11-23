@@ -228,15 +228,38 @@ def index_status(
 
     files = db.query(IndexedFile).filter(IndexedFile.repo_id == repo_id).all()
 
+    # Documents (PDF, DOCX, plain text, …) are indexed separately from code
+    # chunks, so report them too — otherwise a repo full of documents looked
+    # like it had indexed nothing.
+    from backend.app.models.memory.document import Document, DocumentChunk
+
+    repo_path = repo.repo_path
+    documents = (
+        db.query(Document)
+        .filter(
+            Document.user_id == repo.user_id,
+            Document.path.like(f"{repo_path}%"),
+            Document.deleted_at.is_(None),
+        )
+        .all()
+    )
+    document_chunks = (
+        db.query(DocumentChunk)
+        .filter(DocumentChunk.document_id.in_([d.id for d in documents]) if documents else DocumentChunk.id == -1)
+        .count()
+    )
+
     return {
         "repo_id": repo_id,
         "status": repo.status,
-        "total_files": repo.total_files,
-        "total_chunks": repo.total_chunks,
-        "indexed_files": len(files),
-        "indexed": sum(1 for f in files if f.status == "indexed"),
+        "total_files": repo.total_files + len(documents),
+        "total_chunks": repo.total_chunks + document_chunks,
+        "indexed_files": len(files) + len(documents),
+        "indexed": sum(1 for f in files if f.status == "indexed") + len(documents),
         "pending": sum(1 for f in files if f.status == "pending"),
         "errors": sum(1 for f in files if f.status == "error"),
+        "documents_indexed": len(documents),
+        "document_chunks": document_chunks,
         "last_indexed_at": repo.last_indexed_at.isoformat() if repo.last_indexed_at else None,
     }
 

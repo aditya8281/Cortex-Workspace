@@ -242,6 +242,7 @@ class FullTextSearch:
         doc_type: str | None = None,
         limit: int = 20,
         snippet_length: int = 300,
+        user_id: int | None = None,
     ) -> list[FullTextResult]:
         try:
             safe_snippet = _safe_snippet_length(snippet_length)
@@ -268,6 +269,11 @@ class FullTextSearch:
             if doc_type is not None:
                 filter_clause = "AND d.doc_type = :doc_type"
                 params["doc_type"] = doc_type
+
+            if user_id is not None:
+                # Documents are owned by a user; never return another user's.
+                filter_clause += " AND d.user_id = :user_id"
+                params["user_id"] = user_id
 
             sql = text(f"""
                 SELECT

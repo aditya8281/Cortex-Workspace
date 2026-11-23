@@ -302,7 +302,7 @@ class DocumentIndexer:
             logger.warning("Failed to read %s with encoding %s: %s", file_path, encoding, e)
             return None
 
-    def index_file(self, file_path: str, force: bool = False) -> bool:
+    def index_file(self, file_path: str, force: bool = False, user_id: int | None = None) -> bool:
         if not os.path.isfile(file_path):
             return False
 
@@ -322,6 +322,8 @@ class DocumentIndexer:
             doc.content_hash = content_hash
             doc.version += 1
             doc.file_size = os.path.getsize(file_path)
+            if user_id is not None:
+                doc.user_id = user_id
             self._delete_old_chunks(doc.id)
         else:
             doc = Document(
@@ -330,6 +332,7 @@ class DocumentIndexer:
                 content_hash=content_hash,
                 doc_type=doc_type,
                 file_size=os.path.getsize(file_path),
+                user_id=user_id,
             )
             self._db.add(doc)
             self._db.flush()
@@ -436,6 +439,9 @@ class DocumentIndexer:
                         "doc_type": doc.doc_type.value,
                         "chunk_type": db_chunk.chunk_type,
                         "language": db_chunk.language,
+                        # Owner — retrieval filters on this so one user's
+                        # documents never surface for another.
+                        "user_id": doc.user_id,
                     },
                 }
             )

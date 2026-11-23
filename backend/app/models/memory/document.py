@@ -39,6 +39,14 @@ class Document(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
     path: Mapped[str] = mapped_column(String(2048), nullable=False, unique=True, index=True)
+    # Owner of the document. Documents are indexed on behalf of a user (via
+    # a repo or a vault upload) and must only be retrievable by them.
+    user_id: Mapped[int | None] = mapped_column(
+        Integer,
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=True,
+        index=True,
+    )
     filename: Mapped[str] = mapped_column(String(512), nullable=False)
     content_hash: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
     doc_type: Mapped[DocumentType] = mapped_column(

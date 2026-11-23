@@ -42,6 +42,19 @@ def login(username: str, password: str, s: requests.Session | None = None, tries
     return r
 
 
+def session_for(username: str, password: str) -> requests.Session:
+    """A session for a DIFFERENT account — never shares the cookie file.
+
+    Using `session()` for two different users makes the second login overwrite
+    the shared cookie file, so both "users" end up being the same account.
+    """
+    s = requests.Session()
+    r = login(username, password, s)
+    if r is None or r.status_code != 200:
+        raise SystemExit(f"login failed for {username}: {r.status_code} {r.text[:200]}")
+    return s
+
+
 def session() -> requests.Session:
     s = requests.Session()
     if os.path.exists(COOKIE_FILE):
@@ -74,6 +87,7 @@ def call(
     timeout: int = 120,
     expect: int | list[int] | None = None,
     stream: bool = False,
+    retry_429: int = 0,
 ):
     s = s or session()
     url = path if path.startswith("http") else f"{base}{path}"
@@ -93,6 +107,22 @@ def call(
         timeout=timeout,
         stream=stream,
     )
+    # Rate limited — wait the window out when the caller asked for it.
+    attempt = 0
+    while r.status_code == 429 and attempt < max(0, retry_429):
+        time.sleep(12)
+        attempt += 1
+        r = s.request(
+            method,
+            url,
+            json=json_body,
+            params=params,
+            files=files,
+            data=data,
+            headers=hdrs,
+            timeout=timeout,
+            stream=stream,
+        )
     # Access token expired — refresh once and retry (mirrors the frontend).
     if r.status_code == 401 and not path.startswith("/auth/"):
         s.post(

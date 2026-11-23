@@ -75,7 +75,7 @@ class HybridRetrievalV2:
         all_results: dict[str, list[RetrievalResult]] = {}
 
         if "vector" in sources:
-            all_results["vector"] = self._vector_search(query, repo_scope, limit * 3)
+            all_results["vector"] = self._vector_search(query, repo_scope, limit * 3, user_id=user_id)
         if "fulltext" in sources:
             all_results["fulltext"] = self._fulltext_search(
                 query,
@@ -112,6 +112,7 @@ class HybridRetrievalV2:
         query: str,
         repo_scope: list[int] | None,
         limit: int,
+        user_id: int | None = None,
     ) -> list[RetrievalResult]:
         if not qdrant_circuit_breaker.allow_request():
             logger.warning("Qdrant circuit breaker is OPEN — skipping vector search")
@@ -126,8 +127,8 @@ class HybridRetrievalV2:
         searches = [
             (CODE_COLLECTION, {"repo_id": repo_id} if repo_id is not None else None) for repo_id in code_repo_ids
         ]
-        # cortex_docs is a shared document collection, not user repository code.
-        searches.append((DOCS_COLLECTION, None))
+        # Documents live in their own collection and are scoped by owner.
+        searches.append((DOCS_COLLECTION, {"user_id": user_id} if user_id is not None else None))
 
         for collection, filter_payload in searches:
             try:
@@ -196,7 +197,7 @@ class HybridRetrievalV2:
                     )
                 )
 
-        doc_results = self._fulltext.search_documents(query, limit=limit)
+        doc_results = self._fulltext.search_documents(query, limit=limit, user_id=user_id)
         for r in doc_results:
             results.append(
                 RetrievalResult(

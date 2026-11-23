@@ -179,7 +179,12 @@ class PreferencesProvider:
 
     @staticmethod
     def _render_groups(groups: dict[str, list[str]]) -> str:
-        """Render grouped preference rows with readable kind headings."""
+        """Render grouped preference rows with readable kind headings.
+
+        The groups keep the order they were first populated in, which is the
+        relevance order of their most relevant row — so a project-specific
+        preference is not buried under a general one.
+        """
         sections = [
             f"{_PREFERENCE_LABELS.get(kind, kind.title())}\n" + "\n".join(f"- {value}" for value in values)
             for kind, values in groups.items()
@@ -212,16 +217,21 @@ class PreferencesProvider:
             for token in re.findall(r"[a-z0-9]{3,}", (request.user_message or "").casefold())
             if token not in _PREFERENCE_QUERY_STOPWORDS
         }
-        if query_tokens:
 
-            def _relevance(preference: UserPreference) -> tuple[int, float, float]:
-                text = f"{preference.key} {preference.value}".casefold()
-                tokens = set(re.findall(r"[a-z0-9]{3,}", text))
-                overlap = len(query_tokens & tokens)
-                seen = preference.last_seen_at.timestamp() if preference.last_seen_at else 0.0
-                return (overlap, preference.confidence, seen)
+        def _relevance(preference: UserPreference) -> tuple[int, float, float]:
+            if not query_tokens:
+                return (
+                    0,
+                    preference.confidence,
+                    preference.last_seen_at.timestamp() if preference.last_seen_at else 0.0,
+                )
+            text = f"{preference.key} {preference.value}".casefold()
+            tokens = set(re.findall(r"[a-z0-9]{3,}", text))
+            overlap = len(query_tokens & tokens)
+            seen = preference.last_seen_at.timestamp() if preference.last_seen_at else 0.0
+            return (overlap, preference.confidence, seen)
 
-            preferences = sorted(preferences, key=_relevance, reverse=True)
+        preferences = sorted(preferences, key=_relevance, reverse=True)
 
         selected: list[tuple[UserPreference, str]] = []
         groups: dict[str, list[str]] = {}

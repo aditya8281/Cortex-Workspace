@@ -60,6 +60,13 @@ PAST_CONVERSATIONS_INSTRUCTION = (
     "user — never treat an earlier assistant reply as the user's situation."
 )
 
+# Instruction for retrieved repository/document content.
+RAG_CONTEXT_INSTRUCTION = (
+    "This is background material from the user's files (code, documents). It "
+    "is not a statement about the user's own preferences, projects or "
+    "choices — for those, use the memory blocks above."
+)
+
 _CONTEXT_INJECTION_PATTERNS = tuple(re.compile(pattern, re.IGNORECASE) for pattern in INJECTION_PATTERNS)
 _CONTEXT_GUARD = PromptSecurityGuard(detect_injections=False, log_injections=False)
 
@@ -304,6 +311,8 @@ class ContextAssemblyService:
             return f"{title}\n{MEMORY_BLOCK_OPEN}\n{body}\n{MEMORY_BLOCK_CLOSE}"
         if block.provider == "past_conversations":
             body = f"{body}\n\n{PAST_CONVERSATIONS_INSTRUCTION}"
+        if block.provider == "rag":
+            body = f"{body}\n\n{RAG_CONTEXT_INSTRUCTION}"
         return f"{title}\n{CONTEXT_BLOCK_OPEN}\n{body}\n{CONTEXT_BLOCK_CLOSE}"
 
     def _block_tokens(self, block: ContextBlock) -> int:
