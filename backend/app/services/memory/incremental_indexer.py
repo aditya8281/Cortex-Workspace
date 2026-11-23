@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from backend.app.core.vector_db import get_vector_db
@@ -175,7 +176,9 @@ class IncrementalIndexer:
         result.languages = languages
 
         repo.total_files = result.files_scanned
-        repo.total_chunks = result.chunks_created
+        # Count the chunks the repo actually holds. Using chunks_created
+        # reset the total to 0 whenever a re-index skipped unchanged files.
+        repo.total_chunks = self.db.query(func.count(CodeChunk.id)).filter(CodeChunk.repo_id == repo_id).scalar() or 0
         repo.last_indexed_at = datetime.now(timezone.utc)
         repo.status = "completed"
         self.db.commit()
