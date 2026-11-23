@@ -437,11 +437,11 @@ def _describe_schema_params(schema: dict) -> str:
 #   TOOL_CALL:web_search(query="...")       (no space after colon)
 #   `TOOL_CALL: web_search(...)`            (backtick-wrapped)
 #   TOOL_CALL web_search(...)               (missing colon)
-#   tool_call: web_search(...)              (lowercase)
-#   TOOL_CALL: web_search (query = "...")   (spaces around name/parens)
+#   TOOL_CALL: current_datetime             (no args, no parens)
 # Argument extraction uses paren-depth counting to handle nested parens.
+# Uses lookahead to make '(' optional without consuming it.
 _TOOL_CALL_START_RE = re.compile(
-    r"`*\s*TOOL_CALL\s*:?\s*(\w+)\s*\(",
+    r"`*\s*TOOL_CALL\s*:?\s*(\w+)(?=\s*\()?",
     re.IGNORECASE,
 )
 
@@ -468,6 +468,7 @@ def _parse_tool_calls(text: str) -> list[dict]:
     """Parse TOOL_CALL directives from LLM response text.
 
     Parses format: TOOL_CALL: tool_name(param=value, param2=value2)
+    Also handles no-arg calls: TOOL_CALL: tool_name
     Uses paren-depth counting so quoted values with parens work
     (e.g. path="some/file(1).txt").
     """
@@ -478,12 +479,20 @@ def _parse_tool_calls(text: str) -> list[dict]:
         if not match:
             break
         name = match.group(1)
-        block = _extract_paren_block(text, match.end() - 1)
-        if block is None:
-            pos = match.end()
-            continue
-        args_str, end_pos = block
-        args = _parse_args(args_str)
+        # Check if there's a '(' after the tool name
+        after_name_pos = match.end()
+        if after_name_pos < len(text) and text[after_name_pos] == "(":
+            # Has parentheses - extract paren block
+            block = _extract_paren_block(text, after_name_pos)
+            if block is None:
+                pos = match.end()
+                continue
+            args_str, end_pos = block
+            args = _parse_args(args_str)
+        else:
+            # No parentheses - no-arg tool call
+            args = {}
+            end_pos = after_name_pos
         result.append({"name": name, "args": args})
         pos = end_pos
     return result
@@ -552,11 +561,17 @@ def _strip_tool_calls(text: str) -> str:
         # Strip trailing backticks from "before" (the leading fence that the
         # regex's `\`*` prefix consumed as part of the match)
         result_parts.append(before.rstrip("`"))
-        block = _extract_paren_block(text, match.end() - 1)
-        if block is None:
-            pos = match.end()
-            continue
-        _, end_pos = block
+        after_name_pos = match.end()
+        if after_name_pos < len(text) and text[after_name_pos] == "(":
+            # Has parentheses - extract paren block
+            block = _extract_paren_block(text, after_name_pos)
+            if block is None:
+                pos = match.end()
+                continue
+            _, end_pos = block
+        else:
+            # No parentheses - no-arg tool call
+            end_pos = after_name_pos
         # Skip trailing whitespace after the call
         while end_pos < len(text) and text[end_pos] in " \t\n":
             end_pos += 1
