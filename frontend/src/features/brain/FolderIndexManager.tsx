@@ -42,6 +42,39 @@ interface BrowseResponse {
   entries: BrowseEntry[];
 }
 
+interface RepoStructure {
+  /** The scanner stores these as JSON strings. */
+  languages: string | Record<string, number> | string[] | null;
+  framework: string | null;
+  dependencies: string | string[] | null;
+  total_files: number;
+  total_lines: number;
+  git_branch: string | null;
+}
+
+/** The scanner returns JSON-encoded strings for languages and dependencies. */
+function parseJsonField(value: unknown): unknown {
+  if (typeof value !== "string") return value;
+  try {
+    return JSON.parse(value);
+  } catch {
+    return value;
+  }
+}
+
+function formatLanguages(value: unknown): string {
+  const parsed = parseJsonField(value);
+  if (Array.isArray(parsed)) return parsed.join(", ");
+  if (parsed && typeof parsed === "object") {
+    return Object.entries(parsed as Record<string, number>)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 4)
+      .map(([name, count]) => `${name} (${count})`)
+      .join(", ");
+  }
+  return typeof parsed === "string" ? parsed : "";
+}
+
 const FOLDERS_API = "/awareness/repos";
 
 async function listFolders(): Promise<IndexedFolder[]> {
@@ -55,6 +88,7 @@ export function FolderIndexManager({ onChanged }: { onChanged?: () => void }) {
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<number | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [structures, setStructures] = useState<Record<number, RepoStructure>>({});
 
   // Browse dialog state
   const [browseOpen, setBrowseOpen] = useState(false);
@@ -196,6 +230,26 @@ export function FolderIndexManager({ onChanged }: { onChanged?: () => void }) {
     [reload, onChanged],
   );
 
+  const scanFolder = useCallback(
+    async (folder: IndexedFolder) => {
+      setBusyId(folder.id);
+      setError(null);
+      try {
+        const structure = await apiFetch<RepoStructure>(
+          `${FOLDERS_API}/scan?repo_path=${encodeURIComponent(folder.repo_path)}`,
+          { method: "POST" },
+        );
+        setStructures((prev) => ({ ...prev, [folder.id]: structure }));
+        setNotice(`Scanned "${folder.repo_name}".`);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Scan failed");
+      } finally {
+        setBusyId(null);
+      }
+    },
+    [],
+  );
+
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
@@ -276,6 +330,22 @@ export function FolderIndexManager({ onChanged }: { onChanged?: () => void }) {
                         ? ` · indexed ${new Date(f.last_indexed_at).toLocaleString()}`
                         : ""}
                     </p>
+                    {structures[f.id] && (
+                      <p className="mt-1 text-[0.625rem] text-text-muted">
+                        {(() => {
+                          const s = structures[f.id];
+                          const langs = formatLanguages(s.languages);
+                          return [
+                            s.framework ? `framework: ${s.framework}` : "",
+                            langs ? `languages: ${langs}` : "",
+                            s.git_branch ? `branch: ${s.git_branch}` : "",
+                            `${s.total_lines} lines`,
+                          ]
+                            .filter(Boolean)
+                            .join(" · ");
+                        })()}
+                      </p>
+                    )}
                   </div>
                   <div className="flex flex-shrink-0 gap-1.5">
                     <Button
@@ -285,6 +355,14 @@ export function FolderIndexManager({ onChanged }: { onChanged?: () => void }) {
                       onClick={() => indexFolder(f)}
                     >
                       {busyId === f.id ? "Working…" : "Index"}
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      disabled={busyId === f.id}
+                      onClick={() => scanFolder(f)}
+                    >
+                      Scan
                     </Button>
                     <Button
                       size="sm"

@@ -75,4 +75,15 @@ export const settingsApi = {
 
   installedModels: () =>
     apiFetch<{ models: InstalledModelLite[] }>("/models/installed"),
+
+  /** Change the vault password (requires the current account password). */
+  changeVaultPassword: (currentPassword: string, vaultPassword: string) =>
+    apiFetch<{ message: string }>("/auth/me", {
+      method: "PUT",
+      body: { current_password: currentPassword, vault_password: vaultPassword },
+    }),
+
+  /** Soft-delete the account. Data is kept for 7 days and can be restored. */
+  deleteAccount: (password: string) =>
+    apiFetch<{ message: string }>("/auth/me", { method: "DELETE", body: { password } }),
 };

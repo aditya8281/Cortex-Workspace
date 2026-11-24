@@ -11,7 +11,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import httpx
-from audit_paths import FRONTEND, extract_calls, normalize, shape_match, sources
+from audit_paths import FRONTEND, constants, extract_calls, normalize, shape_match, sources
 
 BACKEND = os.environ.get("CORTEX_BASE", "http://localhost:8000")
 
@@ -21,8 +21,9 @@ def main():
 
     calls = []  # (method, normalized_path)
     for fpath, text in sources():
+        consts = constants(text)
         for method, raw, _line in extract_calls(text):
-            path = normalize(raw)
+            path = normalize(raw, consts)
             if not path:
                 continue
             calls.append((method, path))

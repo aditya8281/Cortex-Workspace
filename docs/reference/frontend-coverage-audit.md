@@ -22,8 +22,13 @@ uv run python3 testing/e2e/t30_path_check.py
 uv run python3 testing/e2e/t31_backend_without_frontend.py
 ```
 
-Current state: **270 frontend calls, 0 pointing at a route the backend does not
-expose. 266 backend operations, 234 with a frontend call.**
+Current state: **296 frontend calls, 0 pointing at a route the backend does not
+expose. 266 backend operations, 255 with a frontend call.**
+
+Known audit limitation: a route fetched through a plain `<img src>` (the profile
+avatar) is invisible to call extraction, so `GET /me/profile/photo` and
+`GET /me/profile/photo/{user_id}` show as uncovered even though the Profile page
+uses them.
 
 ## What the audit found
 
@@ -77,6 +82,9 @@ Built in this pass:
 | `DELETE /notifications/{id}` | Notifications → **Dismiss** |
 | `GET /health/live`, `GET /health/ready` | System → **Liveness** / **Readiness** probes |
 | `POST /auth/restore` | Login page → **Restore a deleted account** |
+| `PUT /auth/me` | Settings → Vault tab → **Change vault password** (account password confirms) |
+| `DELETE /auth/me` | Settings → Account tab → **Delete account** (password + type DELETE; 7-day restore) |
+| `POST /awareness/repos/scan` | Brain → per-folder **Scan** (languages, framework, branch, lines) |
 
 ### 5. A backend feature that could not work as specified
 
@@ -101,3 +109,4 @@ session. Covered by `tests/api/test_auth.py::test_restore_with_username_after_to
 | `GET /api/v1/conversations/{id}/stream` | The chat uses `POST /conversations/{id}/messages`, which streams over SSE. |
 | `GET /api/v1/agents/runs/{id}/status`, `POST /api/v1/agents/runs/{id}/stream` | The Agents page subscribes to the `ws://agents` WebSocket and falls back to the REST run list. |
 | `GET /api/v1/agents/runs/{id}/steps` | `GET /agents/runs/{id}` already returns `{run, steps}`. |
+| `GET /api/v1/me/profile/photo`, `GET /api/v1/me/profile/photo/{user_id}` | Served through an `<img src>` on the Profile page — the audit only sees `apiFetch`/`fetch` calls. |

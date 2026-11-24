@@ -1,36 +1,6 @@
 [
  {
   "method": "GET",
-  "path": "/api/v1/memory/context/preview",
-  "summary": "Preview Context"
- },
- {
-  "method": "PUT",
-  "path": "/api/v1/memory/context/preferences",
-  "summary": "Upsert Preference"
- },
- {
-  "method": "PATCH",
-  "path": "/api/v1/memory/context/preferences/{preference_id}",
-  "summary": "Update Preference"
- },
- {
-  "method": "PATCH",
-  "path": "/api/v1/memory/episodic/{memory_id}",
-  "summary": "Update Episodic Memory"
- },
- {
-  "method": "PATCH",
-  "path": "/api/v1/memory/semantic/{memory_id}",
-  "summary": "Update Semantic Memory"
- },
- {
-  "method": "POST",
-  "path": "/api/v1/awareness/repos/scan",
-  "summary": "Scan Repository Structure"
- },
- {
-  "method": "GET",
   "path": "/api/v1/agents/runs/{run_id}/status",
   "summary": "Get Run Status Endpoint"
  },
@@ -45,44 +15,14 @@
   "summary": "Get Run Steps"
  },
  {
-  "method": "POST",
-  "path": "/api/v1/agents/runs/{run_id}/feedback",
-  "summary": "Add Feedback"
- },
- {
-  "method": "GET",
-  "path": "/api/v1/agents/runs/{run_id}/feedback",
-  "summary": "Get Feedback"
- },
- {
   "method": "GET",
   "path": "/api/v1/conversations/{conversation_id}/stream",
   "summary": "Stream Conversation"
  },
  {
-  "method": "DELETE",
-  "path": "/api/v1/notifications/{notification_id}",
-  "summary": "Delete Notification Endpoint"
- },
- {
-  "method": "GET",
-  "path": "/api/v1/me/profile",
-  "summary": "Get My Profile"
- },
- {
   "method": "GET",
   "path": "/api/v1/me/profile/photo",
   "summary": "Get My Profile Photo"
- },
- {
-  "method": "POST",
-  "path": "/api/v1/me/profile/photo",
-  "summary": "Upload Profile Photo"
- },
- {
-  "method": "DELETE",
-  "path": "/api/v1/me/profile/photo",
-  "summary": "Remove Profile Photo"
  },
  {
   "method": "GET",
@@ -113,50 +53,5 @@
   "method": "POST",
   "path": "/api/v1/users/{user_id}/demote",
   "summary": "Demote User Endpoint"
- },
- {
-  "method": "GET",
-  "path": "/api/v1/health/live",
-  "summary": "Liveness"
- },
- {
-  "method": "GET",
-  "path": "/api/v1/health/ready",
-  "summary": "Readiness"
- },
- {
-  "method": "POST",
-  "path": "/api/v1/privacy/consent/revoke",
-  "summary": "Revoke Consent"
- },
- {
-  "method": "PUT",
-  "path": "/api/v1/auth/me",
-  "summary": "Update Me"
- },
- {
-  "method": "DELETE",
-  "path": "/api/v1/auth/me",
-  "summary": "Delete Me"
- },
- {
-  "method": "POST",
-  "path": "/api/v1/auth/restore",
-  "summary": "Restore Account"
- },
- {
-  "method": "POST",
-  "path": "/api/v1/memory",
-  "summary": "Create Memory"
- },
- {
-  "method": "PUT",
-  "path": "/api/v1/memory/{entry_id}",
-  "summary": "Update Memory"
- },
- {
-  "method": "POST",
-  "path": "/api/v1/memory/bulk-embed",
-  "summary": "Bulk Embed"
  }
 ]

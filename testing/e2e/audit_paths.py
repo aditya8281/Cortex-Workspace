@@ -50,12 +50,21 @@ def replace_interpolations(path: str) -> str:
     return "".join(out)
 
 
-def normalize(path: str) -> str:
+CONST_RE = re.compile(r"""\bconst\s+([A-Z_][A-Z0-9_]*)\s*=\s*["']([^"']+)["']""")
+
+
+def constants(text: str) -> dict[str, str]:
+    """Simple module-level string constants (e.g. FOLDERS_API = "/awareness/repos")."""
+    return {name: value for name, value in CONST_RE.findall(text)}
+
+
+def normalize(path: str, consts: dict[str, str] | None = None) -> str:
     """Frontend path literal → OpenAPI-shaped path relative to /api/v1."""
     if path.startswith("http://") or path.startswith("https://"):
         return ""
     path = path.strip()
-    # A leading interpolation is a base URL (e.g. `${API_BASE}/api/v1/...`)
+    # A leading interpolation is a base URL or a constant (e.g.
+    # `${API_BASE}/api/v1/...` or `${FOLDERS_API}/browse`).
     if path.startswith("${"):
         depth, j = 0, 1
         while j < len(path):
@@ -66,7 +75,12 @@ def normalize(path: str) -> str:
                 if depth == 0:
                     break
             j += 1
-        path = path[j + 1 :]
+        name = path[2:j]
+        rest = path[j + 1 :]
+        if consts and name in consts:
+            path = consts[name] + rest
+        else:
+            path = rest
     if path.startswith("/api/v1"):
         path = path[len("/api/v1") :]
     path = replace_interpolations(path)

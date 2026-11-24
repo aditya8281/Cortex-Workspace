@@ -29,6 +29,10 @@ export default function SettingsPage() {
     { model_id: string; display_name: string; capabilities: string[] }[]
   >([]);
   const [vaultLocked, setVaultLocked] = useState(true);
+  const [vaultForm, setVaultForm] = useState({ current: "", next: "", confirm: "" });
+  const [vaultSaving, setVaultSaving] = useState(false);
+  const [deleteForm, setDeleteForm] = useState({ password: "", confirm: "" });
+  const [deleting, setDeleting] = useState(false);
   const [activeTab, setActiveTab] = useState<"profile" | "models" | "vault" | "privacy" | "account">("profile");
   const { toast } = useToast();
 
@@ -107,6 +111,41 @@ export default function SettingsPage() {
       setSaving(false);
     }
   };
+
+  const handleChangeVaultPassword = useCallback(async () => {
+    if (!vaultForm.current || !vaultForm.next) return;
+    if (vaultForm.next !== vaultForm.confirm) {
+      toast("New passwords do not match", "error");
+      return;
+    }
+    setVaultSaving(true);
+    try {
+      await settingsApi.changeVaultPassword(vaultForm.current, vaultForm.next);
+      toast("Vault password updated", "success");
+      setVaultForm({ current: "", next: "", confirm: "" });
+    } catch (err) {
+      toast(err instanceof Error ? err.message : "Failed to update vault password", "error");
+    } finally {
+      setVaultSaving(false);
+    }
+  }, [vaultForm, toast]);
+
+  const handleDeleteAccount = useCallback(async () => {
+    if (!deleteForm.password) return;
+    if (deleteForm.confirm.trim().toUpperCase() !== "DELETE") {
+      toast('Type DELETE to confirm', "error");
+      return;
+    }
+    setDeleting(true);
+    try {
+      await settingsApi.deleteAccount(deleteForm.password);
+      toast("Account scheduled for deletion — 7 days to restore", "success");
+      await logout();
+    } catch (err) {
+      toast(err instanceof Error ? err.message : "Failed to delete account", "error");
+      setDeleting(false);
+    }
+  }, [deleteForm, logout, toast]);
 
   if (loading || !user) return (
     <div className="h-full overflow-y-auto p-6">
@@ -328,6 +367,48 @@ export default function SettingsPage() {
                 </a>
               </div>
             </Card>
+
+            <Card className="p-5">
+              <h2 className="text-title font-semibold text-text-primary mb-1">
+                Change Vault Password
+              </h2>
+              <p className="text-xs text-text-muted mb-4">
+                Your account password confirms the change. The vault password
+                cannot be recovered if lost.
+              </p>
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                <Input
+                  label="Current account password"
+                  type="password"
+                  value={vaultForm.current}
+                  onChange={(e) => setVaultForm({ ...vaultForm, current: e.target.value })}
+                  autoComplete="current-password"
+                />
+                <Input
+                  label="New vault password"
+                  type="password"
+                  value={vaultForm.next}
+                  onChange={(e) => setVaultForm({ ...vaultForm, next: e.target.value })}
+                  autoComplete="new-password"
+                />
+                <Input
+                  label="Confirm new vault password"
+                  type="password"
+                  value={vaultForm.confirm}
+                  onChange={(e) => setVaultForm({ ...vaultForm, confirm: e.target.value })}
+                  autoComplete="new-password"
+                />
+              </div>
+              <div className="mt-4 flex justify-end">
+                <Button
+                  onClick={handleChangeVaultPassword}
+                  loading={vaultSaving}
+                  disabled={!vaultForm.current || !vaultForm.next || !vaultForm.confirm}
+                >
+                  Update Vault Password
+                </Button>
+              </div>
+            </Card>
           </div>
         )}
 
@@ -410,6 +491,45 @@ export default function SettingsPage() {
               <Button variant="danger" size="sm" onClick={logout}>
                 Sign Out
               </Button>
+            </Card>
+
+            <Card className="border-danger/30 p-5">
+              <h2 className="text-title font-semibold text-danger mb-1">
+                Delete Account
+              </h2>
+              <p className="text-xs text-text-muted mb-4">
+                Your account is scheduled for deletion and your data is kept for
+                7 days — you can restore it from the sign-in page during that
+                window. Type DELETE to confirm.
+              </p>
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                <Input
+                  label="Account password"
+                  type="password"
+                  value={deleteForm.password}
+                  onChange={(e) => setDeleteForm({ ...deleteForm, password: e.target.value })}
+                  autoComplete="current-password"
+                />
+                <Input
+                  label='Type "DELETE" to confirm'
+                  value={deleteForm.confirm}
+                  onChange={(e) => setDeleteForm({ ...deleteForm, confirm: e.target.value })}
+                  placeholder="DELETE"
+                />
+              </div>
+              <div className="mt-4 flex justify-end">
+                <Button
+                  variant="danger"
+                  onClick={handleDeleteAccount}
+                  loading={deleting}
+                  disabled={
+                    !deleteForm.password ||
+                    deleteForm.confirm.trim().toUpperCase() !== "DELETE"
+                  }
+                >
+                  Delete My Account
+                </Button>
+              </div>
             </Card>
           </div>
         )}

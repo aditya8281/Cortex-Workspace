@@ -151,8 +151,8 @@ frontend source:
 
 | Script | Direction | Result |
 |---|---|---|
-| `testing/e2e/t30_path_check.py` | frontend → backend | 270 calls, **0** pointing at a route the backend does not expose |
-| `testing/e2e/t31_backend_without_frontend.py` | backend → frontend | 266 operations, 234 with a frontend call |
+| `testing/e2e/t30_path_check.py` | frontend → backend | 296 calls, **0** pointing at a route the backend does not expose |
+| `testing/e2e/t31_backend_without_frontend.py` | backend → frontend | 266 operations, 255 with a frontend call |
 
 Shared helper: `testing/e2e/audit_paths.py` (scanner-based call extraction —
 regex breaks on nested generics and nested template literals).
@@ -180,7 +180,10 @@ regex breaks on nested generics and nested template literals).
 `GET/POST /agents/runs/{id}/feedback` (run rating) ·
 `POST /planning/plan/{id}/step/{i}` + `/skip` (Cognition → Execute/Skip) ·
 `DELETE /notifications/{id}` (Dismiss) · `GET /health/live` + `/health/ready`
-(System probes) · `POST /auth/restore` (login page → Restore a deleted account).
+(System probes) · `POST /auth/restore` (login page → Restore a deleted account) ·
+`PUT /auth/me` (Settings → Vault → change vault password) · `DELETE /auth/me`
+(Settings → Account → delete account, 7-day restore) · `POST /awareness/repos/scan`
+(Brain → per-folder Scan: languages, framework, branch, lines).
 
 Deliberately without a frontend: `/users*` (admin-only), `/metrics` (Prometheus),
 `GET /` (banner), `/conversations/{id}/stream` (chat uses `POST .../messages`),
