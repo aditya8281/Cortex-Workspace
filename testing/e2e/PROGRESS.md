@@ -191,3 +191,11 @@ Deliberately without a frontend: `/users*` (admin-only), `/metrics` (Prometheus)
 `/agents/runs/{id}/steps` (`GET /agents/runs/{id}` returns them).
 
 Full write-up: `docs/reference/frontend-coverage-audit.md`.
+
+### Test-suite bug found by the audit
+
+`tests/conftest.py` removed the whole `~/CortexStorage` directory after the test
+run. That is the **real storage root of every CORTEX account** — running the
+suite wiped the QA account's indexed folders (and would wipe a real user's
+documents). The cleanup now removes only the folders the tests create
+(`~/CortexStorage/smoke_*`) and leaves every account directory alone.

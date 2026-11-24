@@ -248,12 +248,16 @@ _TEST_ARTIFACT_PATTERNS = (
 )
 
 _TEST_ARTIFACT_PREFIXES = (
-    "CortexStorage",
     "cortex_rt_",
     "cortex_at_",
     "cortex_test_",
     "cortex_vt_",
 )
+
+# `~/CortexStorage` is the real storage root of every CORTEX account — the
+# directory must never be removed wholesale. Only the subdirectories the tests
+# create themselves are cleaned up.
+_TEST_STORAGE_PREFIXES = ("smoke_",)
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -274,5 +278,12 @@ def _cleanup_test_artifacts(request):
                 if entry.name.startswith(prefix) and entry.is_dir():
                     shutil.rmtree(entry, ignore_errors=True)
                     break
+
+        # Remove only the test-created folders inside the shared storage root
+        storage_root = home / "CortexStorage"
+        if storage_root.is_dir():
+            for entry in storage_root.iterdir():
+                if entry.is_dir() and entry.name.startswith(_TEST_STORAGE_PREFIXES):
+                    shutil.rmtree(entry, ignore_errors=True)
 
     request.addfinalizer(cleanup)
