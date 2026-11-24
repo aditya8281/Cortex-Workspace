@@ -165,7 +165,14 @@ export function FolderIndexManager({ onChanged }: { onChanged?: () => void }) {
         await reload();
         onChanged?.();
       } catch (err) {
-        setError(err instanceof Error ? err.message : "Failed to add folder");
+        const message = err instanceof Error ? err.message : "Failed to add folder";
+        if (/already registered/i.test(message)) {
+          setNotice(`"${name}" is already indexed.`);
+          setBrowseOpen(false);
+          await reload();
+        } else {
+          setError(message);
+        }
       } finally {
         setAdding(false);
       }

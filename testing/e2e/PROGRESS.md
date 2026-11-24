@@ -211,3 +211,10 @@ documents). The cleanup now removes only the folders the tests create
 
 Note: the running stack had migrated ports (Postgres 5435 → 5436, backend → :8002)
 and two stale backends on :8000/:8001 were still running with the old DSN.
+
+### Vault upload UX
+
+The upload worked (200, ciphertext on disk) but the modal closed on success, so
+there was no confirmation — it looked like nothing happened. The modal now stays
+open and shows "Uploaded <name> (<size>) — encrypted"; failures show the server
+message in red and keep the selected file.
