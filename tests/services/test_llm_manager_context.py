@@ -27,7 +27,7 @@ class _Provider:
 
 
 @pytest.mark.asyncio
-async def test_resolver_uses_exact_catalog_family_before_provider(monkeypatch, db_session) -> None:
+async def test_resolver_prefers_the_larger_of_provider_and_catalog(monkeypatch, db_session) -> None:
     db_session.add_all(
         [
             ModelCatalog(
@@ -53,8 +53,10 @@ async def test_resolver_uses_exact_catalog_family_before_provider(monkeypatch, d
 
     window = await manager.resolve_context_window("qwen3:8b", db=db_session)
 
+    # The provider reports the model's real window; the catalog holds
+    # family-level defaults that are often far too small.
     assert window == 32768
-    assert provider.queries == []
+    assert provider.queries == ["qwen3:8b"]
 
 
 @pytest.mark.asyncio
@@ -76,7 +78,7 @@ async def test_resolver_uses_exact_catalog_family_metadata(monkeypatch, db_sessi
     window = await manager.resolve_context_window("qwen3:8b", db=db_session)
 
     assert window == 32768
-    assert provider.queries == []
+    assert provider.queries == ["qwen3:8b"]
 
 
 @pytest.mark.asyncio

@@ -6,9 +6,9 @@ export interface Agent {
   description: string | null;
   system_prompt: string;
   model_id: string;
-  tools: string[] | null;
+  /** Tool names as stored by the backend (JSON string or null). */
+  tools_json: string | null;
   is_active: boolean;
-  run_count: number;
   created_at: string;
   updated_at: string;
 }
@@ -16,11 +16,11 @@ export interface Agent {
 export interface AgentRun {
   id: number;
   agent_id: number;
-  agent_name?: string;
-  input: string;
+  user_id: number;
+  /** The backend column is `input_text`. */
+  input_text: string;
   output: string | null;
   status: "pending" | "running" | "completed" | "failed";
-  token_usage: number;
   error: string | null;
   created_at: string;
   completed_at: string | null;
@@ -30,12 +30,22 @@ export interface AgentStep {
   id: number;
   run_id: number;
   step_number: number;
-  tool_name: string | null;
-  tool_input: string | null;
-  tool_output: string | null;
-  reasoning: string | null;
+  /** The backend calls the tool/action name `action`. */
+  action: string;
+  thought: string | null;
+  action_input_json: Record<string, unknown> | null;
+  observation: string | null;
   status: string;
   created_at: string;
+}
+
+export interface AgentMetrics {
+  total_runs: number;
+  success_rate: number;
+  avg_duration_seconds: number | null;
+  total_steps: number;
+  avg_steps_per_run: number;
+  feedback_summary: Record<string, number>;
 }
 
 export const agentsApi = {
@@ -74,4 +84,17 @@ export const agentsApi = {
       method: "POST",
       body: { agent_id: agentId, input },
     }),
+
+  metrics: () => apiFetch<AgentMetrics>("/agents/metrics"),
+
+  addFeedback: (runId: number, rating: number, comment?: string) =>
+    apiFetch<{ status: string; feedback: { id: number; rating: number; comment: string | null } }>(
+      `/agents/runs/${runId}/feedback`,
+      { method: "POST", body: { rating, comment: comment ?? null } },
+    ),
+
+  listFeedback: (runId: number) =>
+    apiFetch<{ feedback: Array<{ id: number; rating: number; comment: string | null; created_at: string }> }>(
+      `/agents/runs/${runId}/feedback`,
+    ),
 };

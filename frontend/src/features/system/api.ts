@@ -49,6 +49,13 @@ export interface LLMMetrics {
 export const systemApi = {
   getMetrics: () => apiFetch<SystemMetrics>("/system/metrics"),
 
+  /** Liveness probe — the process answers. */
+  getLiveness: () => apiFetch<{ status: string }>("/health/live"),
+
+  /** Readiness probe — the database is reachable. 503 when it is not. */
+  getReadiness: () =>
+    apiFetch<{ status: string; database: boolean }>("/health/ready"),
+
   getLogs: (limit = 50) =>
     apiFetch<{ logs: Record<string, any>[]; total: number }>(
       `/system/logs?limit=${limit}`,

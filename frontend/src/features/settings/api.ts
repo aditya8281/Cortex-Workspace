@@ -55,8 +55,10 @@ export const settingsApi = {
   revokeConsent: (consentType: string, reason?: string) => {
     const qs = new URLSearchParams({ consent_type: consentType });
     if (reason) qs.set("reason", reason);
+    // The backend route is POST-only — a GET here returns 405.
     return apiFetch<{ consent_type: string; success: boolean }>(
       `/privacy/consent/revoke?${qs}`,
+      { method: "POST" },
     );
   },
 

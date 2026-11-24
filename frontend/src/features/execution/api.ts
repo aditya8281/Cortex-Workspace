@@ -108,7 +108,7 @@ export const tools = {
 
 export const workflows = {
   create: (name: string, steps: WorkflowStep[], description?: string) =>
-    apiFetch<Workflow>("/execution/workflows/create", {
+    apiFetch<Workflow>("/workflows/create", {
       method: "POST",
       body: { name, steps, description: description || null },
     }),
@@ -117,21 +117,21 @@ export const workflows = {
     const qs = new URLSearchParams();
     if (params?.status) qs.set("status", params.status);
     if (params?.limit) qs.set("limit", String(params.limit));
-    return apiFetch<Workflow[]>(`/execution/workflows/list?${qs}`);
+    return apiFetch<Workflow[]>(`/workflows/list?${qs}`);
   },
 
   get: (workflowId: number) =>
-    apiFetch<Workflow>(`/execution/workflows/${workflowId}`),
+    apiFetch<Workflow>(`/workflows/${workflowId}`),
 
   run: (workflowId: number) =>
-    apiFetch<Workflow>(`/execution/workflows/${workflowId}/run`, { method: "POST" }),
+    apiFetch<Workflow>(`/workflows/${workflowId}/run`, { method: "POST" }),
 
   cancel: (workflowId: number) =>
-    apiFetch<Workflow>(`/execution/workflows/${workflowId}/cancel`, { method: "POST" }),
+    apiFetch<Workflow>(`/workflows/${workflowId}/cancel`, { method: "POST" }),
 
   duplicate: (workflowId: number, newName: string) =>
     apiFetch<Workflow>(
-      `/execution/workflows/${workflowId}/duplicate?new_name=${encodeURIComponent(newName)}`,
+      `/workflows/${workflowId}/duplicate?new_name=${encodeURIComponent(newName)}`,
       { method: "POST" },
     ),
 };

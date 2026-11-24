@@ -65,6 +65,18 @@ export default function NotificationsPage() {
     }
   }, [load]);
 
+  const dismiss = useCallback(
+    async (id: number) => {
+      try {
+        await notificationsApi.dismiss(id);
+        await load();
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Failed to dismiss notification");
+      }
+    },
+    [load],
+  );
+
   return (
     <div className="space-y-6 p-6">
       <header className="flex flex-wrap items-center justify-between gap-3">
@@ -123,11 +135,21 @@ export default function NotificationsPage() {
                   {when(n.created_at)}
                 </p>
               </div>
-              {!n.read && (
-                <Button variant="ghost" size="sm" onClick={() => markRead(n.id)}>
-                  Mark read
+              <div className="flex shrink-0 items-center gap-1.5">
+                {!n.read && (
+                  <Button variant="ghost" size="sm" onClick={() => markRead(n.id)}>
+                    Mark read
+                  </Button>
+                )}
+                <Button
+                  variant="danger"
+                  size="sm"
+                  onClick={() => dismiss(n.id)}
+                  aria-label={`Dismiss ${n.title}`}
+                >
+                  Dismiss
                 </Button>
-              )}
+              </div>
             </div>
           ))}
         </Card>

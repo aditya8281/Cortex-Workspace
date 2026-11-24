@@ -44,6 +44,15 @@ All routes under `/api/v1/memory/*`.
 | `/api/v1/memory/knowledge/stats` | GET | Knowledge statistics |
 | `/api/v1/memory/knowledge/retrieval-metrics` | GET | Retrieval performance metrics |
 
+### Knowledge Entries
+
+| Route | Method | Purpose |
+|-------|--------|---------|
+| `/api/v1/memory` | GET | List knowledge entries (paginated, filter by category) |
+| `/api/v1/memory` | POST | Create a knowledge entry (embedded on write) |
+| `/api/v1/memory/{entry_id}` | GET/PUT/DELETE | Read, update (re-embeds on content change), delete |
+| `/api/v1/memory/bulk-embed` | POST | Queue a background re-embed of the given entry ids |
+
 ### Search
 
 | Route | Method | Purpose |
@@ -231,6 +240,15 @@ All routes under `/api/v1/` (interaction router has no prefix).
 |-------|--------|---------|
 | `/api/v1/me/profile` | GET/PUT | Get/update profile |
 | `/api/v1/me/profile/photo` | POST/GET/DELETE | Upload/get/delete avatar |
+| `/api/v1/me/profile/photo/{user_id}` | GET | Get another user's avatar (own only) |
+
+### Account
+
+| Route | Method | Purpose |
+|-------|--------|---------|
+| `/api/v1/auth/me` | GET/PUT | Current user; PUT changes the vault password |
+| `/api/v1/auth/me` | DELETE | Soft-delete the account (password required, 7-day grace period) |
+| `/api/v1/auth/restore` | POST | Restore a soft-deleted account (token, or username + password) |
 
 ## System Domain
 
@@ -247,28 +265,28 @@ All routes under `/api/v1/` (system router has no prefix).
 
 ## Execution Domain
 
-All routes under `/api/v1/execution/*` (prefixed in router).
+Tools live under `/api/v1/tools/*`, workflows under `/api/v1/workflows/*`.
 
 ### Tools
 
 | Route | Method | Purpose |
 |-------|--------|---------|
-| `/api/v1/execution/execute` | POST | Execute a tool |
-| `/api/v1/execution/execute-with-retry` | POST | Execute tool with automatic retry |
-| `/api/v1/execution/list` | GET | List available tools |
-| `/api/v1/execution/stats` | GET | Execution statistics |
-| `/api/v1/execution/{execution_id}` | GET | Get execution details |
+| `/api/v1/tools/execute` | POST | Execute a tool |
+| `/api/v1/tools/execute-with-retry` | POST | Execute tool with automatic retry |
+| `/api/v1/tools/list` | GET | List available tools |
+| `/api/v1/tools/stats` | GET | Execution statistics |
+| `/api/v1/tools/{execution_id}` | GET | Get execution details |
 
 ### Workflows
 
 | Route | Method | Purpose |
 |-------|--------|---------|
-| `/api/v1/execution/workflows/create` | POST | Create a workflow |
-| `/api/v1/execution/workflows/list` | GET | List workflows |
-| `/api/v1/execution/workflows/{workflow_id}` | GET | Get workflow details |
-| `/api/v1/execution/workflows/{workflow_id}/run` | POST | Run a workflow |
-| `/api/v1/execution/workflows/{workflow_id}/cancel` | POST | Cancel a running workflow |
-| `/api/v1/execution/workflows/{workflow_id}/duplicate` | POST | Duplicate a workflow |
+| `/api/v1/workflows/create` | POST | Create a workflow |
+| `/api/v1/workflows/list` | GET | List workflows |
+| `/api/v1/workflows/{workflow_id}` | GET | Get workflow details |
+| `/api/v1/workflows/{workflow_id}/run` | POST | Run a workflow |
+| `/api/v1/workflows/{workflow_id}/cancel` | POST | Cancel a running workflow |
+| `/api/v1/workflows/{workflow_id}/duplicate` | POST | Duplicate a workflow |
 
 ## Developer Domain
 

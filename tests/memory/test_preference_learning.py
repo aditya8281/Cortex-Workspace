@@ -625,7 +625,7 @@ async def test_preferences_provider_caps_rendered_rows_at_six_hundred_tokens(pre
         ContextRequest(
             session_factory=factory,
             user_id=user.id,
-            user_message="What should I work on?",
+            user_message="Which preference topics should I work on?",
         )
     )
 
@@ -683,7 +683,7 @@ async def test_preferences_provider_bounds_query_and_rendering_work(
             ContextRequest(
                 session_factory=factory,
                 user_id=user.id,
-                user_message="What should I work on?",
+                user_message="Which topic should I work on?",
             )
         )
     finally:
@@ -749,7 +749,7 @@ async def test_preferences_provider_ranks_confidence_then_recency_and_groups_by_
         ContextRequest(
             session_factory=factory,
             user_id=user.id,
-            user_message="What should I work on?",
+            user_message="How should I write Python code?",
         )
     )
 

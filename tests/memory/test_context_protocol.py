@@ -117,14 +117,14 @@ async def test_assembler_caps_each_block() -> None:
     block = ContextBlock(
         provider="memories",
         title="MEMORIES",
-        text="one two three four five six seven eight",
+        text="one two three four five six seven eight " * 400,
         tokens=0,
         priority=30,
         items=[{"id": 1, "text": "one two three"}],
     )
 
     result = await ContextAssemblyService([_Provider("memories", 30, result=block)]).build(
-        _request(model_context_window=256, reserved_output_tokens=192)
+        _request(model_context_window=4096, reserved_output_tokens=1024)
     )
 
     assert result.blocks[0].tokens <= result.budget["memories"]
@@ -145,7 +145,7 @@ async def test_assembler_trims_blocks_with_actual_token_counts() -> None:
         token_counter=lambda text: len(text),
     )
 
-    result = await service.build(_request(model_context_window=1000, reserved_output_tokens=500))
+    result = await service.build(_request(model_context_window=4096, reserved_output_tokens=2496))
 
     assert result.blocks
     assert result.blocks[0].tokens <= 300
@@ -155,7 +155,7 @@ async def test_assembler_trims_blocks_with_actual_token_counts() -> None:
 @pytest.mark.asyncio
 async def test_assembler_trims_grouped_items_without_reinforcing_dropped_items() -> None:
     first = "alpha beta gamma delta epsilon zeta eta theta"
-    second = "second alpha beta gamma delta epsilon zeta eta theta"
+    second = "second alpha beta gamma delta epsilon zeta eta theta " * 120
     block = ContextBlock(
         provider="memories",
         title="RELEVANT MEMORIES",
@@ -169,7 +169,7 @@ async def test_assembler_trims_grouped_items_without_reinforcing_dropped_items()
     )
 
     result = await ContextAssemblyService([_Provider("memories", 30, result=block)]).build(
-        _request(model_context_window=1000, reserved_output_tokens=750)
+        _request(model_context_window=4096, reserved_output_tokens=1024)
     )
 
     assert result.blocks
@@ -181,8 +181,8 @@ async def test_assembler_trims_grouped_items_without_reinforcing_dropped_items()
 
 @pytest.mark.asyncio
 async def test_assembler_drops_shorter_item_that_does_not_fit_after_complete_item() -> None:
-    retained = "first retained memory item " + ("a" * 180)
-    dropped = "short dropped item " + ("b" * 40)
+    retained = "first retained memory item " + ("a" * 400)
+    dropped = "short dropped item " + ("b" * 100)
     block = ContextBlock(
         provider="memories",
         title="RELEVANT MEMORIES",
@@ -199,7 +199,7 @@ async def test_assembler_drops_shorter_item_that_does_not_fit_after_complete_ite
         token_counter=lambda text: len(text),
     )
 
-    result = await service.build(_request(model_context_window=2000, reserved_output_tokens=1000))
+    result = await service.build(_request(model_context_window=8192, reserved_output_tokens=3192))
 
     assert result.blocks
     assert retained in result.blocks[0].text
@@ -252,7 +252,7 @@ async def test_assembler_does_not_retain_or_reinforce_redacted_item_metadata() -
 @pytest.mark.asyncio
 async def test_assembler_retains_metadata_only_for_complete_escaped_item() -> None:
     first = "Alpha & Omega memory item"
-    second = "Beta Gamma Delta memory item"
+    second = "Beta Gamma Delta memory item " * 120
     block = ContextBlock(
         provider="memories",
         title="RELEVANT MEMORIES",
@@ -266,7 +266,7 @@ async def test_assembler_retains_metadata_only_for_complete_escaped_item() -> No
     )
 
     result = await ContextAssemblyService([_Provider("memories", 30, result=block)]).build(
-        _request(model_context_window=1000, reserved_output_tokens=705)
+        _request(model_context_window=4096, reserved_output_tokens=1024)
     )
 
     assert result.blocks

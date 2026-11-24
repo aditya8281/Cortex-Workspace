@@ -14,6 +14,8 @@ import {
   type EpisodicMemory,
   type PreferenceEntry,
 } from "@/features/memory/api";
+import { ContextPreviewCard } from "./ContextPreviewCard";
+import { KnowledgeEntriesCard } from "./KnowledgeEntriesCard";
 
 const CATEGORY_ORDER = [
   "preference",
@@ -58,6 +60,70 @@ function MemoryRow({
           Delete
         </Button>
       )}
+    </div>
+  );
+}
+
+function PreferenceRow({
+  pref,
+  onSave,
+  onDelete,
+}: {
+  pref: PreferenceEntry;
+  onSave: (value: string) => void;
+  onDelete: () => void;
+}) {
+  const [value, setValue] = useState(pref.value);
+  const [editing, setEditing] = useState(false);
+
+  return (
+    <div className="flex items-start justify-between gap-3 border-b border-border-subtle py-3 last:border-b-0">
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-sm font-medium text-text-primary">
+          {pref.key.replace(/_/g, " ")}
+        </p>
+        {editing ? (
+          <div className="mt-1.5 flex items-center gap-2">
+            <Input
+              value={value}
+              onChange={(e) => setValue(e.target.value)}
+              aria-label={`Value for ${pref.key}`}
+            />
+            <Button
+              size="sm"
+              onClick={() => {
+                onSave(value);
+                setEditing(false);
+              }}
+            >
+              Save
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => setEditing(false)}>
+              Cancel
+            </Button>
+          </div>
+        ) : (
+          <p className="mt-0.5 text-xs text-text-secondary">{pref.value}</p>
+        )}
+        <p className="mt-1 font-mono text-[0.625rem] uppercase tracking-wider text-text-muted">
+          {pref.kind} · confidence {pref.confidence.toFixed(2)} · {pref.source ?? "learned"}
+        </p>
+      </div>
+      <div className="flex shrink-0 gap-1.5">
+        {!editing && (
+          <Button size="sm" variant="ghost" onClick={() => setEditing(true)}>
+            Edit
+          </Button>
+        )}
+        <Button
+          variant="danger"
+          size="sm"
+          onClick={onDelete}
+          aria-label={`Delete ${pref.key}`}
+        >
+          Delete
+        </Button>
+      </div>
     </div>
   );
 }
@@ -173,6 +239,8 @@ export default function MemoryPage() {
         </Card>
       )}
 
+      <ContextPreviewCard />
+
       <Card className="p-4">
         <div className="flex gap-2">
           <Input
@@ -222,13 +290,19 @@ export default function MemoryPage() {
             <Badge>{prefs.length}</Badge>
           </div>
           {prefs.map((pref) => (
-            <MemoryRow
+            <PreferenceRow
               key={`pref-${pref.id}`}
-              title={pref.key.replace(/_/g, " ")}
-              content={pref.value}
-              meta={`${pref.kind} · confidence ${pref.confidence.toFixed(2)} · ${
-                pref.source ?? "learned"
-              }`}
+              pref={pref}
+              onSave={async (value) => {
+                try {
+                  await preferences.update(pref.id, { value });
+                  await load();
+                } catch (err) {
+                  setError(
+                    err instanceof Error ? err.message : "Failed to update preference",
+                  );
+                }
+              }}
               onDelete={async () => {
                 try {
                   await preferences.remove(pref.id);
@@ -243,6 +317,8 @@ export default function MemoryPage() {
           ))}
         </Card>
       )}
+
+      <KnowledgeEntriesCard onChanged={load} />
 
       {CATEGORY_ORDER.map((category) => {
         const entries = grouped?.[category] ?? [];

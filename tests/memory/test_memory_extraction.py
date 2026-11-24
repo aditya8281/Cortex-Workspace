@@ -516,7 +516,7 @@ async def test_every_advertised_category_kind_pair_is_persisted(
 
 
 @pytest.mark.asyncio
-async def test_invalid_category_kind_pair_is_logged_and_rejected(
+async def test_mismatched_category_kind_pair_is_coerced(
     db_session,
     monkeypatch,
     caplog,
@@ -559,7 +559,7 @@ async def test_invalid_category_kind_pair_is_logged_and_rejected(
 
     monkeypatch.setattr(llm_manager, "resolve_model_id", _resolve_model_id)
     monkeypatch.setattr(llm_manager, "chat", _chat)
-    caplog.set_level("WARNING", logger="backend.app.services.memory.extraction")
+    caplog.set_level("INFO", logger="backend.app.services.memory.extraction")
 
     await MemoryExtractionService(
         db_session,
@@ -567,9 +567,11 @@ async def test_invalid_category_kind_pair_is_logged_and_rejected(
         vector_db=_VectorDB(),
     ).extract(conversation.id, user.id)
 
-    assert "Rejected invalid category-kind pair" in caplog.text
+    # A topical kind under a non-preference category is coerced, not dropped:
+    # the statement is durable, so the category is corrected instead.
+    assert "Coerced memory extraction pair" in caplog.text
     assert db_session.query(LongTermMemory).filter(LongTermMemory.user_id == user.id).count() == 0
-    assert db_session.query(UserPreference).filter(UserPreference.user_id == user.id).count() == 0
+    assert db_session.query(UserPreference).filter(UserPreference.user_id == user.id).count() == 1
 
 
 @pytest.mark.asyncio
@@ -1028,8 +1030,8 @@ async def test_normalized_preference_content_reinforces_existing_preference(
 @pytest.mark.parametrize(
     ("score", "expected_count", "expected_confidence"),
     [
-        (0.93, 1, 0.65),
-        (0.92, 2, 0.5),
+        (0.86, 1, 0.65),
+        (0.85, 2, 0.5),
     ],
 )
 async def test_preference_vector_similarity_uses_strict_threshold(
@@ -1255,8 +1257,8 @@ async def test_normalized_event_content_reinforces_existing_episodic_memory(
 @pytest.mark.parametrize(
     ("score", "expected_count", "expected_confidence"),
     [
-        (0.93, 1, 0.65),
-        (0.92, 2, 0.5),
+        (0.86, 1, 0.65),
+        (0.85, 2, 0.5),
     ],
 )
 async def test_event_vector_similarity_uses_strict_threshold(
@@ -1607,7 +1609,7 @@ async def test_vector_similarity_at_threshold_is_not_duplicate(
         [
             {
                 "id": "vector-hit",
-                "score": 0.92,
+                "score": 0.85,
                 "payload": {"user_id": user.id, "memory_id": existing_id},
             }
         ]

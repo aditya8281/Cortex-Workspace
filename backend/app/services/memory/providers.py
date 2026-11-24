@@ -364,8 +364,20 @@ class MemoriesProvider:
 
         sections = []
         items: list[dict[str, Any]] = []
+        # The same statement can be stored in two categories. Render it once —
+        # in the first category, so a plain fact wins over a correction — and
+        # reinforce it once.
+        seen_rendered: set[str] = set()
         for category in categories:
-            values = grouped[category]
+            values: list[tuple[str, dict[str, Any]]] = []
+            for rendered, item in grouped[category]:
+                key = rendered.casefold()
+                if key in seen_rendered:
+                    continue
+                seen_rendered.add(key)
+                values.append((rendered, item))
+            if not values:
+                continue
             sections.append(
                 f"{_MEMORY_LABELS.get(category, category.upper())}\n"
                 + "\n".join(f"- {rendered}" for rendered, _ in values)

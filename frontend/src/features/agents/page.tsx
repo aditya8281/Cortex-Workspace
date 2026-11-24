@@ -11,9 +11,10 @@ import { Skeleton } from "@/shared/ui/Skeleton";
 import { Modal } from "@/shared/ui/Modal";
 import { Input } from "@/shared/ui/Input";
 import { AgentCard } from "./components/AgentCard";
+import { AgentMetricsPanel } from "./components/AgentMetricsPanel";
 import { RunHistory } from "./components/RunHistory";
 import { RunDetail } from "./components/RunDetail";
-import { agentsApi, type Agent, type AgentRun, type AgentStep } from "./api";
+import { agentsApi, type Agent, type AgentRun, type AgentStep, type AgentMetrics } from "./api";
 import { useWebSocket } from "@/shared/ws/useWebSocket";
 
 export default function AgentsPage() {
@@ -22,6 +23,7 @@ export default function AgentsPage() {
 
   const [agents, setAgents] = useState<Agent[]>([]);
   const [runs, setRuns] = useState<AgentRun[]>([]);
+  const [metrics, setMetrics] = useState<AgentMetrics | null>(null);
   const [selectedRun, setSelectedRun] = useState<{ run: AgentRun; steps: AgentStep[] } | null>(null);
 
   const [showCreate, setShowCreate] = useState(false);
@@ -58,10 +60,19 @@ export default function AgentsPage() {
     }
   }, []);
 
+  const loadMetrics = useCallback(async () => {
+    try {
+      setMetrics(await agentsApi.metrics());
+    } catch {
+      // ignore — metrics are supplementary
+    }
+  }, []);
+
   useEffect(() => {
     loadAgents();
     loadRuns();
-  }, [loadAgents, loadRuns]);
+    loadMetrics();
+  }, [loadAgents, loadRuns, loadMetrics]);
 
   // ── Real-time agent run progress via WebSocket ──────────────────────────
 
@@ -86,10 +97,10 @@ export default function AgentsPage() {
               existing.set(wsRun.id, {
                 id: wsRun.id,
                 agent_id: wsRun.agent_id,
+                user_id: 0,
                 status: wsRun.status as AgentRun["status"],
-                input: "",
+                input_text: "",
                 output: null,
-                token_usage: 0,
                 error: null,
                 created_at: wsRun.created_at,
                 completed_at: null,
@@ -213,6 +224,9 @@ export default function AgentsPage() {
             ))}
           </div>
         )}
+
+        {/* Performance metrics */}
+        {metrics && <AgentMetricsPanel metrics={metrics} />}
 
         {/* Run history */}
         <div>

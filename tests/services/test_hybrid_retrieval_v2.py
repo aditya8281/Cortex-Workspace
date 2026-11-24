@@ -14,7 +14,7 @@ def mock_retrieval(db_session: Session):
         "Mock",
         (),
         {
-            "embed_single": lambda s, t: [0.1] * 768,
+            "embed_single": lambda s, t, model=None: [0.1] * 768,
         },
     )()
     mock_vdb = type(
@@ -29,7 +29,7 @@ def mock_retrieval(db_session: Session):
         (),
         {
             "search_code": lambda s, q, repo_id=None, limit=20, user_id=None: [],
-            "search_documents": lambda s, q, doc_type=None, limit=20: [],
+            "search_documents": lambda s, q, doc_type=None, limit=20, user_id=None: [],
         },
     )()
     return HybridRetrievalV2(db_session, embedding_service=mock_embedder, vector_db=mock_vdb, fulltext_search=mock_fts)
@@ -109,7 +109,7 @@ def test_authenticated_retrieval_scopes_code_to_owned_repositories(db_session: S
             code_calls.append((repo_id, user_id))
             return []
 
-        def search_documents(self, query, doc_type=None, limit=20):
+        def search_documents(self, query, doc_type=None, limit=20, user_id=None):
             return []
 
     embedder = type("Embedder", (), {"embed_single": lambda self, query: [0.1] * 768})()

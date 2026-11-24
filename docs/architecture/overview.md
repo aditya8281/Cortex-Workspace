@@ -328,15 +328,17 @@ frontend/
 │   │   ├── auth/page.tsx           # Login page (animated entrance)
 │   │   ├── auth/register/          # Registration page
 │   │   ├── chat/                   # Conversations, streaming, code blocks
-│   │   ├── agents/                 # Agent management, chat, run history
-│   │   ├── cognition/              # Cognition dashboard
-│   │   ├── execution/              # Execution monitoring
+│   │   ├── agents/                 # Agent management, run history, metrics, feedback
+│   │   ├── cognition/              # Cognition dashboard, plan step execution
+│   │   ├── execution/              # Execution monitoring, workflow run/cancel
 │   │   ├── models/                 # Browse, download, compare, installed
 │   │   ├── awareness/              # System overview (device, env, health, project)
 │   │   │   ├── repos/              # Repository management
 │   │   │   ├── indexing/           # Indexing config, graph view
 │   │   │   └── context/            # Context and attention system
-│   │   ├── memory/                 # Knowledge graph, search, memory CRUD
+│   │   ├── memory/                 # Learned memory, preferences, knowledge entries,
+│   │   │                          # context preview, bulk re-embed
+│   │   ├── profile/                # Full profile + avatar upload
 │   │   ├── search/                 # Unified search
 │   │   ├── vault/                  # Encrypted document locker
 │   │   ├── privacy/                # Privacy overview dashboard

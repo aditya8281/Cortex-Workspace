@@ -24,4 +24,7 @@ export const notificationsApi = {
     apiFetch<{ ok: boolean }>(`/notifications/${id}/read`, { method: "POST" }),
 
   markAllRead: () => apiFetch<{ ok: boolean; marked_read: number }>("/notifications/read-all", { method: "POST" }),
+
+  dismiss: (id: number) =>
+    apiFetch<{ ok: boolean }>(`/notifications/${id}`, { method: "DELETE" }),
 };

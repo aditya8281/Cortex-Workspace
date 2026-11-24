@@ -20,6 +20,7 @@ export default function LoginPage() {
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [shakeKey, setShakeKey] = useState(0);
+  const [showRestore, setShowRestore] = useState(false);
   const cardRef = useRef<HTMLDivElement>(null);
 
   // GSAP entrance + shake + SplitText heading reveal
@@ -96,6 +97,29 @@ export default function LoginPage() {
     }
   };
 
+  const handleRestore = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError("");
+    setSubmitting(true);
+    try {
+      await apiFetch("/auth/restore", {
+        method: "POST",
+        body: { username, password },
+      });
+      // Restored — sign in with the same credentials.
+      await apiFetch("/auth/login", {
+        method: "POST",
+        body: { username, password },
+      });
+      window.location.href = "/";
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Restore failed");
+      setShakeKey((k) => k + 1);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   const redFocusRing = "focus:border-accent-red/50 focus:outline-none focus:ring-1 focus:ring-accent-red/25";
 
   return (
@@ -115,12 +139,18 @@ export default function LoginPage() {
             </svg>
           </div>
         </div>
-        <h1 className="text-headline font-semibold text-text-primary">Welcome back</h1>
-        <p className="mt-1.5 text-sm text-text-secondary">Sign in to CORTEX</p>
+        <h1 className="text-headline font-semibold text-text-primary">
+          {showRestore ? "Restore account" : "Welcome back"}
+        </h1>
+        <p className="mt-1.5 text-sm text-text-secondary">
+          {showRestore
+            ? "Deleted accounts keep their data for 7 days — recover yours"
+            : "Sign in to CORTEX"}
+        </p>
       </div>
 
       {/* Form */}
-      <form onSubmit={handleSubmit} className="space-y-4">
+      <form onSubmit={showRestore ? handleRestore : handleSubmit} className="space-y-4">
         <div>
           <label className="block text-xs font-medium text-text-secondary mb-1.5">Username</label>
           <input
@@ -182,8 +212,10 @@ export default function LoginPage() {
           {submitting ? (
             <span className="flex items-center justify-center gap-2">
               <span className="inline-block h-3.5 w-3.5 animate-spin rounded-full border-2 border-white/30 border-t-white" />
-              Signing in…
+              {showRestore ? "Restoring…" : "Signing in…"}
             </span>
+          ) : showRestore ? (
+            "Restore and sign in"
           ) : (
             "Sign in"
           )}
@@ -193,13 +225,42 @@ export default function LoginPage() {
       {/* Register link */}
       <div className="mt-5 pt-4 border-t border-border-subtle">
         <p className="text-center text-sm text-text-muted">
-          No account?{" "}
-          <Link
-            href="/auth/register"
-            className="text-accent-red hover:text-accent-red/80 font-medium motion-safe:transition-colors motion-safe:duration-150"
-          >
-            Create one
-          </Link>
+          {showRestore ? (
+            <>
+              Remembered it?{" "}
+              <button
+                type="button"
+                onClick={() => {
+                  setShowRestore(false);
+                  setError("");
+                }}
+                className="text-accent-red hover:text-accent-red/80 font-medium motion-safe:transition-colors motion-safe:duration-150"
+              >
+                Sign in instead
+              </button>
+            </>
+          ) : (
+            <>
+              No account?{" "}
+              <Link
+                href="/auth/register"
+                className="text-accent-red hover:text-accent-red/80 font-medium motion-safe:transition-colors motion-safe:duration-150"
+              >
+                Create one
+              </Link>{" "}
+              ·{" "}
+              <button
+                type="button"
+                onClick={() => {
+                  setShowRestore(true);
+                  setError("");
+                }}
+                className="text-accent-red hover:text-accent-red/80 font-medium motion-safe:transition-colors motion-safe:duration-150"
+              >
+                Restore a deleted account
+              </button>
+            </>
+          )}
         </p>
       </div>
     </div>

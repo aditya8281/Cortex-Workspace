@@ -325,6 +325,7 @@ async def delete_me(
 
 class RestoreAccountRequest(BaseModel):
     password: str
+    username: str | None = None
 
 
 @router.post("/api/v1/auth/restore", response_model=dict[str, Any])
@@ -334,16 +335,33 @@ async def restore_account(
     response: Response,
     db: Session = Depends(get_db),
 ):
-    """Restore a soft-deleted account within the 7-day grace period."""
+    """Restore a soft-deleted account within the 7-day grace period.
+
+    Two ways in:
+    * a valid access token (the account was just deleted and the session is
+      still alive), or
+    * username + password — deleting an account revokes its tokens and blocks
+      logins, so without this the advertised grace period is unreachable.
+    """
     token = _get_token(request)
-    if not token:
-        raise HTTPException(status_code=401, detail="Invalid token")
-    try:
-        user_id = verify_access_token(token)
-    except Exception:
-        raise HTTPException(status_code=401, detail="Invalid token")
-    user = db.query(User).filter(User.id == int(user_id)).first()
-    if not user or not user.deleted_at:
+    user: User | None = None
+
+    if token:
+        try:
+            user_id = verify_access_token(token)
+        except Exception:
+            user_id = None
+        if user_id:
+            user = db.query(User).filter(User.id == int(user_id)).first()
+
+    if user is None:
+        if not body.username:
+            raise HTTPException(status_code=401, detail="Invalid token")
+        user = db.query(User).filter(User.username == body.username, User.deleted_at.is_not(None)).first()
+        if not user:
+            raise HTTPException(status_code=404, detail="No deleted account found for that username")
+
+    if not user.deleted_at:
         raise HTTPException(status_code=400, detail="Account is not deleted or does not exist")
 
     # Check grace period

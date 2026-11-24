@@ -143,3 +143,48 @@ token refresh + CSRF), `memlib.py` (conversation/SSE + DB snapshot helpers),
 - Model download end-to-end (queue/list/history/cancel only; no multi-GB pull).
 - Live WebSocket channel (`/auth/ws-token` + socket) not exercised.
 - Vault upload of a PDF (the vault stores encrypted bytes; PDFs were exercised through the repo indexer).
+
+## Backend → frontend coverage audit (2026-11-24)
+
+Two scripts, both runnable, drive the audit off the **live OpenAPI spec** and the
+frontend source:
+
+| Script | Direction | Result |
+|---|---|---|
+| `testing/e2e/t30_path_check.py` | frontend → backend | 270 calls, **0** pointing at a route the backend does not expose |
+| `testing/e2e/t31_backend_without_frontend.py` | backend → frontend | 266 operations, 234 with a frontend call |
+
+Shared helper: `testing/e2e/audit_paths.py` (scanner-based call extraction —
+regex breaks on nested generics and nested template literals).
+
+### Bugs found and fixed
+
+| Bug | Fix |
+|---|---|
+| Frontend called `/cognition/planning/*`, `/cognition/errors/*`, `/cognition/hypothesis/*`, `/cognition/confidence/*` — the backend mounts these flat (`/planning/*` …) | 19 calls repointed; all were 404s |
+| Frontend called `/execution/workflows/*` — the backend serves `/workflows/*` | 6 calls repointed |
+| Frontend called `/attention/*`, `/context/*`, `/system/*` — the backend serves `/awareness/attention/*`, `/awareness/context/*`, `/awareness/system/*` | 9 calls repointed |
+| `revokeConsent` sent **GET** to `POST /privacy/consent/revoke` | method fixed (405 before) |
+| Agents page expected `run.input` / `run.token_usage` / `step.tool_name` / `agent.run_count`; the backend sends `input_text`, no `token_usage`, `action`, `tools_json` | types + components aligned — the page used to **crash** whenever a run existed |
+| `DELETE /auth/me` revokes the token and login rejects deleted users, so the advertised 7-day restore window was unreachable | `POST /auth/restore` now also accepts username + password (`tests/api/test_auth.py::test_restore_with_username_after_token_revoked`) |
+| The memories provider rendered the same stored statement twice (same text, two categories) | rendered once, in the first category, and reinforced once |
+| 21 memory/service tests were stale against behaviour changes from earlier commits (provider priority order, the larger fixed prompt, the 0.85 duplicate threshold, value-only preference embeddings) | tests updated to the current, documented behaviour; **2037 pass, 7 skipped, 0 failures** |
+
+### Backend features that had no frontend (now built)
+
+`GET /memory/context/preview` (Memory → Context preview) · `GET/POST /memory` +
+`PUT /memory/{id}` (Memory → Knowledge entries) · `POST /memory/bulk-embed`
+(Re-embed all) · `PUT/PATCH /memory/context/preferences` (editable preferences) ·
+`GET /me/profile` + `POST/DELETE /me/profile/photo` (Profile page: full profile
++ avatar) · `GET /agents/metrics` (Agents → Performance) ·
+`GET/POST /agents/runs/{id}/feedback` (run rating) ·
+`POST /planning/plan/{id}/step/{i}` + `/skip` (Cognition → Execute/Skip) ·
+`DELETE /notifications/{id}` (Dismiss) · `GET /health/live` + `/health/ready`
+(System probes) · `POST /auth/restore` (login page → Restore a deleted account).
+
+Deliberately without a frontend: `/users*` (admin-only), `/metrics` (Prometheus),
+`GET /` (banner), `/conversations/{id}/stream` (chat uses `POST .../messages`),
+`/agents/runs/{id}/status|stream` (WebSocket + REST list cover it),
+`/agents/runs/{id}/steps` (`GET /agents/runs/{id}` returns them).
+
+Full write-up: `docs/reference/frontend-coverage-audit.md`.

@@ -301,11 +301,12 @@ class TestProtocolContract:
 
         providers = build_default_providers("chat")
         priorities = {p.name: p.priority for p in providers}
-        assert priorities["profile"] == 10
-        assert priorities["preferences"] == 20
-        assert priorities["memories"] == 30
-        assert priorities["past_conversations"] == 40
-        assert priorities["rag"] == 50
+        # The user's own statements render last, closest to the question.
+        assert priorities["rag"] == 10
+        assert priorities["past_conversations"] == 20
+        assert priorities["profile"] == 30
+        assert priorities["memories"] == 40
+        assert priorities["preferences"] == 50
 
     def test_agent_purpose_selects_three_providers(self):
         """Agent purpose should select profile, preferences, memories only."""

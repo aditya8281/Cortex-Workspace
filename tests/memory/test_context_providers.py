@@ -439,11 +439,11 @@ def test_registry_selects_priorities_by_purpose() -> None:
     assert chat.names == ("profile", "preferences", "memories", "past_conversations", "rag")
     assert agent.names == ("profile", "preferences", "memories")
     assert chat.priorities == {
-        "profile": 10,
-        "preferences": 20,
-        "memories": 30,
-        "past_conversations": 40,
-        "rag": 50,
+        "rag": 10,
+        "past_conversations": 20,
+        "profile": 30,
+        "memories": 40,
+        "preferences": 50,
     }
 
 
@@ -509,7 +509,9 @@ async def test_all_provider_output_is_rendered_under_protocol_headers(provider_d
         PastConversationsProvider(retriever_factory=lambda _session: _Retriever()),
         RagProvider(rag_factory=lambda _session: _Rag()),
     ]
-    assembled = await ContextAssemblyService(providers).build(_request(factory, user.id, repo_id=repository.id))
+    assembled = await ContextAssemblyService(providers).build(
+        _request(factory, user.id, repo_id=repository.id, user_message="How does the indexing pipeline work?")
+    )
 
     for header in (
         "USER PROFILE",
@@ -556,7 +558,7 @@ async def test_usage_reinforces_only_retained_user_owned_items(provider_db) -> N
     session.commit()
 
     retained_text = "Retained memory containing enough detail to consume most of one provider allowance"
-    dropped_text = "Dropped memory containing enough detail to exceed the remaining provider allowance"
+    dropped_text = "Dropped memory containing enough detail to exceed the remaining provider allowance " * 40
 
     class _MemoryProvider:
         name = "memories"
@@ -576,7 +578,7 @@ async def test_usage_reinforces_only_retained_user_owned_items(provider_db) -> N
             )
 
     assembled = await ContextAssemblyService([_MemoryProvider()]).build(
-        _request(factory, user.id, model_context_window=1000, reserved_output_tokens=750)
+        _request(factory, user.id, model_context_window=4096, reserved_output_tokens=1024)
     )
 
     record_retained_memory_usage(assembled, factory, user.id)
@@ -638,7 +640,7 @@ async def test_usage_reinforces_only_one_identically_rendered_retained_item(prov
     assembled = await ContextAssemblyService(
         [MemoriesProvider(retriever_factory=lambda _session: _Retriever())],
         token_counter=lambda text: len(text),
-    ).build(_request(factory, user.id, model_context_window=1000, reserved_output_tokens=0))
+    ).build(_request(factory, user.id))
 
     assert assembled.blocks[0].text.count(f"Duplicate: {content.strip()}") == 1
     assert [item["memory_id"] for item in assembled.blocks[0].items] == [retained.id]
@@ -699,7 +701,7 @@ async def test_usage_reinforces_rendered_cross_category_duplicate_item(provider_
     assembled = await ContextAssemblyService(
         [MemoriesProvider(retriever_factory=lambda _session: _Retriever())],
         token_counter=lambda text: len(text),
-    ).build(_request(factory, user.id, model_context_window=1000, reserved_output_tokens=0))
+    ).build(_request(factory, user.id))
 
     assert assembled.blocks[0].text.count(f"Duplicate: {content.strip()}") == 1
     assert "KNOWN FACTS" in assembled.blocks[0].text

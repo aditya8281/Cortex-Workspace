@@ -12,15 +12,15 @@ def test_budget_reserves_output_and_each_tool_iteration(monkeypatch) -> None:
     monkeypatch.setattr(chat_window.settings, "CHAT_TOOL_ITERATION_RESERVE_TOKENS", 40)
 
     budget = chat_window.ChatWindowBudget.create(
-        context_window=1000,
+        context_window=4096,
         requested_max_tokens=250,
         tool_rule_tokens=20,
     )
 
-    assert budget.reserved_output_tokens == 250
+    assert budget.reserved_output_tokens == 410
     assert budget.tool_overhead_tokens == 140
-    assert budget.prompt_budget_tokens == 610
-    assert budget.max_input_tokens == 750
+    assert budget.prompt_budget_tokens == 3546
+    assert budget.max_input_tokens == 3686
 
 
 def test_tool_result_message_obeys_configured_complete_message_limit(monkeypatch) -> None:
@@ -30,7 +30,7 @@ def test_tool_result_message_obeys_configured_complete_message_limit(monkeypatch
     monkeypatch.setattr(chat_window.settings, "CHAT_TOOL_RESULT_MAX_TOKENS", 100)
 
     budget = chat_window.ChatWindowBudget.create(
-        context_window=1000,
+        context_window=4096,
         requested_max_tokens=150,
         tool_rule_tokens=20,
     )
