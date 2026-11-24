@@ -120,7 +120,7 @@ All routes under `/api/v1/awareness/*`.
 | `/api/v1/awareness/indexing/config` | GET/PUT | Indexing configuration |
 | `/api/v1/awareness/indexing/preview` | POST | Preview indexing scope |
 | `/api/v1/awareness/project/scan` | GET | Detect project type/frameworks |
-| `/api/v1/awareness/repos` | GET/POST | List/create repositories |
+| `/api/v1/awareness/repos` | GET/POST | List/create repositories (any existing folder may be indexed) |
 | `/api/v1/awareness/repos/{id}` | GET/PUT/DELETE | Repository CRUD |
 | `/api/v1/awareness/repos/{id}/index` | POST | Trigger repository indexing |
 | `/api/v1/awareness/repos/{id}/graph` | GET | Repository code graph |

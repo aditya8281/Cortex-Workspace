@@ -1,8 +1,8 @@
 {
-  "scraped_at": "2026-11-24T01:38:41.505006+00:00",
+  "scraped_at": "2026-11-24T16:14:47.602590+00:00",
   "source": "https://ollama.com/library",
   "total_models": 272,
-  "total_tags": 968,
+  "total_tags": 969,
   "models": [
     {
       "name": "alfred",
@@ -784,7 +784,8 @@
       "tags": [
         "latest",
         "26b-a5b",
-        "26b-a5b-nvfp4"
+        "26b-a5b-nvfp4",
+        "26b-a5b-iq4_NL"
       ]
     },
     {

@@ -199,3 +199,15 @@ run. That is the **real storage root of every CORTEX account** — running the
 suite wiped the QA account's indexed folders (and would wipe a real user's
 documents). The cleanup now removes only the folders the tests create
 (`~/CortexStorage/smoke_*`) and leaves every account directory alone.
+
+## User-reported breakage (2026-11-24, later session)
+
+| Symptom | Root cause | Fix |
+|---|---|---|
+| Vault upload / encrypt "not working" | The user-space Postgres had been shut down (`pg.log`: "received fast shutdown request" at 21:21) and never restarted — every DB-backed call 500'd. The vault also has to be **unlocked** before the upload button appears. | Restarted Postgres on the port `.env` expects (5436); verified upload → ciphertext on disk (`~/CortexStorage/<user>/vault/<file>` holds ciphertext, not plaintext). |
+| Brain "add folder" not working | Same dead DB — plus `create_repo` rejected any path outside the user's storage root, and `GET /awareness/repos/browse` returned 403 for it. | `create_repo` now accepts any existing directory; browse still lists the storage root by default but follows any explicitly typed path. |
+| Systems page 404 | The frontend dev server had the *old* backend port baked in (`.env.local` was rewritten to :8002 while the server was already running) → every API call went to a dead backend. | Restarted the dev server after the port change; the Systems page renders metrics and probes. |
+| "Any folder on the laptop can be indexed" | The storage-root restriction (added earlier to stop path traversal) also blocked legitimate user-chosen paths. | Removed the restriction: `validate_scan_path` now only requires the path to exist; `..` is normalised by `resolve()`. Verified: `/home/adi/Desktop/Cortex-Workspace/docs` → 55 files / 381 chunks indexed and searchable. |
+
+Note: the running stack had migrated ports (Postgres 5435 → 5436, backend → :8002)
+and two stale backends on :8000/:8001 were still running with the old DSN.

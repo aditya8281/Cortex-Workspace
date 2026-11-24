@@ -56,8 +56,9 @@ def browse_directories(
 ):
     """List the folders a user can index.
 
-    Browsing is limited to the user's own storage root, the same boundary
-    that applies when registering a repository.
+    The default listing is the user's own storage root. An explicitly typed
+    path may point anywhere on the machine — the user is indexing their own
+    files, and the app runs with their own privileges.
     """
     from pathlib import Path
 
@@ -67,13 +68,6 @@ def browse_directories(
     storage_root = Path(registry.storage_root).resolve() if registry else Path.home().resolve()
 
     target = Path(path).expanduser().resolve() if path else storage_root
-    try:
-        target.relative_to(storage_root)
-    except ValueError:
-        raise HTTPException(
-            status_code=403,
-            detail=f"Path is outside your storage root: {storage_root}",
-        )
     if not target.is_dir():
         raise HTTPException(status_code=404, detail=f"Not a directory: {target}")
 
@@ -172,20 +166,6 @@ def create_repo(
     path = Path(payload.path).expanduser().resolve()
     if not path.is_dir():
         raise HTTPException(status_code=400, detail=f"Path is not a directory: {payload.path}")
-
-    # Validate repo path is within user's storage root
-    from backend.app.services.memory.storage_registry import get_registry_for_user
-
-    registry = get_registry_for_user(db, current_user.id)
-    if registry:
-        storage_root = Path(registry.storage_root).resolve()
-        try:
-            path.relative_to(storage_root)
-        except ValueError:
-            raise HTTPException(
-                status_code=400,
-                detail=f"Repository path must be within storage root: {storage_root}",
-            )
 
     # Check for duplicate path
     existing = db.query(RepoIndex).filter(RepoIndex.repo_path == str(path)).first()

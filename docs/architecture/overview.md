@@ -422,6 +422,12 @@ CortexMemory/
 
 Storage paths resolved via `storage_registries` table → `storage_root` pointer.
 
+**Indexed folders may live anywhere on the machine.** The storage root is where
+CORTEX keeps its own per-user data (vault, profile, exports). A repository the
+user names explicitly — from the Brain page or `POST /api/v1/awareness/repos` —
+can point at any existing directory; the path the user types is the path that
+gets indexed.
+
 ---
 
 ## Database

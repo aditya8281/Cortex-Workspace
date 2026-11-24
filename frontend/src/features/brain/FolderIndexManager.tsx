@@ -391,15 +391,15 @@ export function FolderIndexManager({ onChanged }: { onChanged?: () => void }) {
       <Modal open={browseOpen} onClose={() => setBrowseOpen(false)} title="Choose a folder to index">
         <div className="space-y-3">
           <p className="text-xs text-text-muted">
-            Folders come from your storage root. Pick one to add it to your
-            brain.
+            Type any folder on this machine — it does not have to be inside
+            your storage root — or browse the list below.
           </p>
 
           <div className="flex gap-2">
             <Input
               value={pathInput}
               onChange={(e) => setPathInput(e.target.value)}
-              placeholder={browseData?.storage_root ?? "/path/to/folder"}
+              placeholder="/home/you/Documents/notes"
             />
             <Button
               size="sm"
@@ -409,6 +409,9 @@ export function FolderIndexManager({ onChanged }: { onChanged?: () => void }) {
               Go
             </Button>
           </div>
+          <p className="text-[0.625rem] text-text-muted">
+            Storage root: {browseData?.storage_root ?? "—"}
+          </p>
 
           <div className="max-h-72 overflow-y-auto rounded-lg border border-border-subtle">
             {browseLoading ? (
