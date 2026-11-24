@@ -53,8 +53,14 @@ cid2 = new_conversation(s, "Autonomous Memory - Repeat")
 ask(s, cid2, "By the way, roses are still my favourite flowers.")
 time.sleep(10)
 rows2 = snapshot("after repetition")
-rose_rows = [r for r in rows2 if "rose" in r.lower()]
-check("repeated fact did not duplicate", len(rose_rows) <= 2, f"rose rows={len(rose_rows)}")
+# Count only the rows that state "roses is the favourite". The lilies row
+# legitimately mentions roses ("lilies are preferred over roses").
+rose_rows = [
+    r
+    for r in rows2
+    if "rose" in r.lower() and "lil" not in r.lower() and "[active]" in r
+]
+check("repeated fact did not duplicate", len(rose_rows) <= 1, f"active rose rows={len(rose_rows)}: {rose_rows}")
 
 print("\n[3] IRRELEVANCE — unrelated conversation must not surface the memory")
 cid3 = new_conversation(s, "Autonomous Memory - Irrelevant")

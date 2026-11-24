@@ -1,1 +1,1 @@
-export { default } from "@/features/chat/page";
+export { default } from "@/shared/layout/ModeView";

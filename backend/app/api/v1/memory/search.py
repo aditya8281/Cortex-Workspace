@@ -8,7 +8,7 @@ import logging
 import time
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
@@ -44,6 +44,8 @@ class SearchRequest(BaseModel):
     cursor: str | None = None  # Base64-encoded cursor for pagination
     node_type: str | None = None  # Filter by node type (function, class, etc.)
     language: str | None = None  # Filter by programming language
+    # Which kind of indexed content to search: code, documents, or both.
+    content_types: list[str] = Field(default=["code", "documents"])
 
 
 class SearchResult(BaseModel):
@@ -84,6 +86,7 @@ async def unified_search(
             diversity_penalty=request.diversity,
             node_type=request.node_type,
             language=request.language,
+            content_types=request.content_types,
             # Scope retrieval to the caller's own repositories. Without this
             # the search spans every indexed repo in the instance.
             user_id=current_user.id,
@@ -164,10 +167,17 @@ async def unified_search_get(
     repo_id: int | None = None,
     max_results: int = 20,
     cursor: str | None = None,
+    content_types: list[str] | None = None,
     db: Session = Depends(get_db),
     current_user: Any = Depends(get_current_user),
 ):
-    request = SearchRequest(query=query, repo_id=repo_id, max_results=max_results, cursor=cursor)
+    request = SearchRequest(
+        query=query,
+        repo_id=repo_id,
+        max_results=max_results,
+        cursor=cursor,
+        content_types=content_types or ["code", "documents"],
+    )
     return await unified_search(request, db, current_user)
 
 
@@ -272,3 +282,55 @@ async def search_with_answer(
             for r in results[:5]
         ],
     }
+
+
+class ConversationSearchResult(BaseModel):
+    conversation_id: int
+    title: str
+    summary: str
+    score: float
+
+
+class ConversationSearchResponse(BaseModel):
+    query: str
+    results: list[ConversationSearchResult]
+    total: int
+
+
+@router.get("/conversations/search", response_model=ConversationSearchResponse)
+async def search_conversations(
+    query: str = Query(..., min_length=1, max_length=500),
+    limit: int = Query(20, ge=1, le=50),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Search the user's own conversation summaries."""
+    from backend.app.models.memory.conversation_summary import ConversationSummary
+
+    needle = query.strip().lower()
+    rows = (
+        db.query(ConversationSummary)
+        .filter(ConversationSummary.user_id == current_user.id)
+        .order_by(ConversationSummary.created_at.desc())
+        .limit(500)
+        .all()
+    )
+    scored: list[tuple[float, ConversationSummary]] = []
+    for row in rows:
+        title = (row.title or "").lower()
+        summary = (row.summary or "").lower()
+        if needle in title:
+            scored.append((1.0, row))
+        elif needle in summary:
+            scored.append((0.6, row))
+    scored.sort(key=lambda item: -item[0])
+    results = [
+        ConversationSearchResult(
+            conversation_id=row.conversation_id,
+            title=row.title,
+            summary=row.summary[:400],
+            score=score,
+        )
+        for score, row in scored[:limit]
+    ]
+    return ConversationSearchResponse(query=query, results=results, total=len(results))

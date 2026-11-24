@@ -12,6 +12,7 @@ import { StatusDot } from "@/shared/ui/StatusDot";
 import { settingsApi, type UserProfile } from "./api";
 import { Skeleton } from "@/shared/ui/Skeleton";
 import { useToast } from "@/shared/ui/Toast";
+import { cn } from "@/shared/lib/utils";
 
 export default function SettingsPage() {
   const { user, loading, logout } = useAuth();
@@ -23,8 +24,12 @@ export default function SettingsPage() {
   const [bio, setBio] = useState("");
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [embeddingModel, setEmbeddingModel] = useState<string | null>(null);
+  const [embeddingModels, setEmbeddingModels] = useState<
+    { model_id: string; display_name: string; capabilities: string[] }[]
+  >([]);
   const [vaultLocked, setVaultLocked] = useState(true);
-  const [activeTab, setActiveTab] = useState<"profile" | "vault" | "privacy" | "account">("profile");
+  const [activeTab, setActiveTab] = useState<"profile" | "models" | "vault" | "privacy" | "account">("profile");
   const { toast } = useToast();
 
   useEffect(() => {
@@ -43,6 +48,37 @@ export default function SettingsPage() {
     }
   }, []);
 
+  const loadModels = useCallback(async () => {
+    try {
+      const [settings, installed] = await Promise.all([
+        settingsApi.getModelSettings(),
+        settingsApi.installedModels(),
+      ]);
+      setEmbeddingModel(settings.embedding_model ?? null);
+      setEmbeddingModels(
+        installed.models.filter(
+          (m) => m.capabilities.includes("embedding"),
+        ),
+      );
+    } catch {
+      // models unavailable — leave the picker empty
+    }
+  }, []);
+
+  const saveEmbeddingModel = useCallback(
+    async (modelId: string | null) => {
+      try {
+        const updated = await settingsApi.updateModelSettings({
+          embedding_model: modelId,
+        });
+        setEmbeddingModel(updated.embedding_model ?? null);
+      } catch {
+        // keep the previous value on failure
+      }
+    },
+    [],
+  );
+
   const loadVault = useCallback(async () => {
     try {
       const data = await settingsApi.getVaultStatus();
@@ -55,7 +91,8 @@ export default function SettingsPage() {
   useEffect(() => {
     loadProfile();
     loadVault();
-  }, [loadProfile, loadVault]);
+    loadModels();
+  }, [loadProfile, loadVault, loadModels]);
 
   const handleSave = async () => {
     setSaving(true);
@@ -97,6 +134,7 @@ export default function SettingsPage() {
 
   const tabs = [
     { key: "profile" as const, label: "Profile" },
+    { key: "models" as const, label: "Models" },
     { key: "vault" as const, label: "Vault" },
     { key: "privacy" as const, label: "Privacy" },
     { key: "account" as const, label: "Account" },
@@ -187,6 +225,65 @@ export default function SettingsPage() {
                   </Button>
                 </div>
               </div>
+            </Card>
+          </div>
+        )}
+
+        {/* Models Tab — embedding model lives here, not in the chat picker */}
+        {activeTab === "models" && (
+          <div className="space-y-5">
+            <Card className="p-5">
+              <h2 className="text-title font-semibold text-text-primary mb-1">
+                Embedding Model
+              </h2>
+              <p className="text-xs text-text-muted mb-4">
+                Used to index your documents and memories for retrieval. Embedding
+                models cannot hold a conversation — the chat model is picked in
+                the chat header.
+              </p>
+
+              {embeddingModels.length === 0 ? (
+                <p className="text-xs text-text-muted">
+                  No embedding model installed. Download one from the Models page.
+                </p>
+              ) : (
+                <div className="space-y-2">
+                  {embeddingModels.map((m) => {
+                    const active = embeddingModel === m.model_id;
+                    return (
+                      <button
+                        key={m.model_id}
+                        type="button"
+                        onClick={() => saveEmbeddingModel(m.model_id)}
+                        className={cn(
+                          "w-full flex items-center justify-between gap-3 px-3.5 py-3 rounded-lg border text-left",
+                          "motion-safe:transition-colors motion-safe:duration-150",
+                          active
+                            ? "border-accent/40 bg-accent/5"
+                            : "border-border-subtle bg-bg-surface hover:border-border-default",
+                        )}
+                      >
+                        <div className="min-w-0">
+                          <p className="text-sm font-medium text-text-primary truncate">
+                            {m.display_name}
+                          </p>
+                          <p className="text-[0.625rem] font-mono uppercase tracking-wider text-text-muted">
+                            {m.capabilities.join(" · ") || "embedding"}
+                          </p>
+                        </div>
+                        {active && <Badge variant="success">Active</Badge>}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {embeddingModel && (
+                <p className="mt-4 text-xs text-text-muted">
+                  Existing content stays indexed with the model it was indexed
+                  with. Re-index a folder to switch it over.
+                </p>
+              )}
             </Card>
           </div>
         )}

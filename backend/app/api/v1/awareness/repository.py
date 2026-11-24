@@ -32,6 +32,96 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 
+class BrowseEntry(BaseModel):
+    name: str
+    path: str
+    is_dir: bool = True
+    size: int = 0
+    child_dirs: int = 0
+    child_files: int = 0
+
+
+class BrowseResponse(BaseModel):
+    path: str
+    parent: str | None = None
+    storage_root: str
+    entries: list[BrowseEntry]
+
+
+@router.get("/repos/browse", response_model=BrowseResponse)
+def browse_directories(
+    path: str | None = Query(None, max_length=2048),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """List the folders a user can index.
+
+    Browsing is limited to the user's own storage root, the same boundary
+    that applies when registering a repository.
+    """
+    from pathlib import Path
+
+    from backend.app.services.memory.storage_registry import get_registry_for_user
+
+    registry = get_registry_for_user(db, current_user.id)
+    storage_root = Path(registry.storage_root).resolve() if registry else Path.home().resolve()
+
+    target = Path(path).expanduser().resolve() if path else storage_root
+    try:
+        target.relative_to(storage_root)
+    except ValueError:
+        raise HTTPException(
+            status_code=403,
+            detail=f"Path is outside your storage root: {storage_root}",
+        )
+    if not target.is_dir():
+        raise HTTPException(status_code=404, detail=f"Not a directory: {target}")
+
+    entries: list[BrowseEntry] = []
+    try:
+        for child in sorted(target.iterdir(), key=lambda p: (not p.is_dir(), p.name.lower())):
+            if child.name.startswith("."):
+                continue
+            if child.is_dir():
+                sub_dirs = 0
+                sub_files = 0
+                try:
+                    for sub in child.iterdir():
+                        if sub.name.startswith("."):
+                            continue
+                        if sub.is_dir():
+                            sub_dirs += 1
+                        else:
+                            sub_files += 1
+                except OSError:
+                    pass
+                entries.append(
+                    BrowseEntry(
+                        name=child.name,
+                        path=str(child),
+                        is_dir=True,
+                        child_dirs=sub_dirs,
+                        child_files=sub_files,
+                    )
+                )
+            else:
+                try:
+                    size = child.stat().st_size
+                except OSError:
+                    size = 0
+                entries.append(BrowseEntry(name=child.name, path=str(child), is_dir=False, size=size))
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=f"Cannot read {target}: {exc}")
+
+    parent = str(target.parent) if target != storage_root else None
+    return BrowseResponse(
+        path=str(target),
+        parent=parent,
+        storage_root=str(storage_root),
+        entries=entries,
+    )
+
+
 class RepoCreatePayload(BaseModel):
     name: str = Field(min_length=1, max_length=256)
     path: str = Field(min_length=1, max_length=2048)

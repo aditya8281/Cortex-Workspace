@@ -1,1 +1,1 @@
-export { default } from "@/features/memory/page";
+export { default } from "@/shared/layout/ModeView";

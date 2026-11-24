@@ -195,6 +195,7 @@ async def get_model_settings(
         "huggingface_token": decrypted_hf_token,
         "auto_download": settings_row.auto_download,
         "max_concurrent_downloads": settings_row.max_concurrent_downloads,
+        "embedding_model": settings_row.embedding_model,
     }
 
 
@@ -268,6 +269,7 @@ async def update_model_settings(
         "huggingface_token": decrypted_hf_token,
         "auto_download": settings_row.auto_download,
         "max_concurrent_downloads": settings_row.max_concurrent_downloads,
+        "embedding_model": settings_row.embedding_model,
     }
 
 

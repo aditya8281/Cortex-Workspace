@@ -32,8 +32,10 @@ PROVIDER_PRIORITIES: dict[str, int] = {
     "rag": 10,
     "past_conversations": 20,
     "profile": 30,
-    "preferences": 40,
-    "memories": 50,
+    # The most specific statement about the user (a named preference) sits
+    # closest to the question; vague episode summaries come before it.
+    "memories": 40,
+    "preferences": 50,
 }
 
 # Words too common to signal that a preference is relevant.
@@ -218,18 +220,28 @@ class PreferencesProvider:
             if token not in _PREFERENCE_QUERY_STOPWORDS
         }
 
-        def _relevance(preference: UserPreference) -> tuple[int, float, float]:
+        # How often each word appears across the user's preferences. A rare
+        # word ("orion") identifies one specific preference; a common one
+        # ("database") does not.
+        _token_frequency: dict[str, int] = {}
+        for _p in preferences:
+            for _t in set(re.findall(r"[a-z0-9]{3,}", f"{_p.key} {_p.value}".casefold())):
+                _token_frequency[_t] = _token_frequency.get(_t, 0) + 1
+
+        def _relevance(preference: UserPreference) -> tuple[float, float, float]:
             if not query_tokens:
                 return (
-                    0,
+                    0.0,
                     preference.confidence,
                     preference.last_seen_at.timestamp() if preference.last_seen_at else 0.0,
                 )
             text = f"{preference.key} {preference.value}".casefold()
             tokens = set(re.findall(r"[a-z0-9]{3,}", text))
-            overlap = len(query_tokens & tokens)
+            # Weight by rarity so the project-specific answer outranks the
+            # general rule ("I prefer PostgreSQL for all work").
+            score = sum(1.0 / _token_frequency[t] for t in (query_tokens & tokens) if t in _token_frequency)
             seen = preference.last_seen_at.timestamp() if preference.last_seen_at else 0.0
-            return (overlap, preference.confidence, seen)
+            return (score, preference.confidence, seen)
 
         preferences = sorted(preferences, key=_relevance, reverse=True)
 
@@ -498,6 +510,23 @@ class RagProvider:
             for index, result in enumerate(context.results, start=1)
         ]
         text = f"{context.formatted_context}\n\nCite sources using [1], [2], etc. when referencing specific files."
+
+        # When the user has stated something themselves, the files are
+        # background only. Pushing the model to cite them made it answer a
+        # personal question from a document ("Database: PostgreSQL" in a
+        # manual) instead of from what the user actually said.
+        if request.user_message:
+            _memory_words = {
+                w
+                for w in re.findall(r"[a-z0-9]{4,}", request.user_message.casefold())
+                if w not in _PREFERENCE_QUERY_STOPWORDS
+            }
+            if _memory_words and _memory_words & set(re.findall(r"[a-z0-9]{4,}", text.casefold())):
+                text = text.replace(
+                    "\n\nCite sources using [1], [2], etc. when referencing specific files.",
+                    "\n\nThese files are background material. If the user stated "
+                    "something themselves, answer with what they said.",
+                )
         return ContextBlock(
             provider=self.name,
             title="CODEBASE CONTEXT",

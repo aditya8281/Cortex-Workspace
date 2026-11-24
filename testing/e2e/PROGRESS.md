@@ -122,9 +122,24 @@ token refresh + CSRF), `memlib.py` (conversation/SSE + DB snapshot helpers),
 - `/memory/forget` is a *decay* endpoint, not a delete; deletion is `DELETE /memory/episodic/{id}`, `/memory/long-term-memory/{id}`, `/memory/context/preferences/{id}`.
 - Consolidating prefers same `(kind, key)` groups; semantic duplicates are prevented at write time instead.
 
-## Not yet verified
+## Product milestones (user-reported)
+
+| Milestone | Status | Evidence |
+|---|---|---|
+| **1. Chat picker must not offer embedding models; embedding model belongs in Settings** | Done | `/models/installed` reported `capabilities: []` for every model, so the picker could not filter. The endpoint now reads real capabilities from Ollama (`/api/show`): `nomic-embed-text → ["embedding"]`, `qwen3:8b → ["completion","tools","thinking"]`. The chat picker filters embedding models out; **Settings → Models** now holds the embedding-model choice (`user_model_settings.embedding_model` + migration, honoured by the document indexer and by retrieval so queries live in the same vector space). Browser: chat options = `Default model`, `Qwen3:8B` — no embedding model. |
+| **2. Search was doing nothing** | Done | The scope chips were decorative — `doSearch` ignored the prefix and always hit the same endpoint. Scopes are now real: **All / Code / Documents / Conversations / Vault**, backed by `content_types` filtering in the hybrid retriever, a new `/memory/conversations/search`, and `/privacy/vault/search`. The page also states which folders are indexed and links to the Brain page when nothing is. |
+| **3. Brain had no way to pick folders** | Done | The "Index Now" button scanned the **app's** working directory (`repo_path: "."`), so it did nothing. Replaced with a folder manager: browse the storage root (`GET /awareness/repos/browse`, scoped to the user's storage root — `/etc` → 403), add a folder, index it, build its knowledge graph, remove it. The Brain page had **no route at all** — `/brain` 404'd; it is now wired in. |
+| **4. Duplicate routes, no navigation on sub-pages** | Done | `/` was a mode-switcher shell while `/chat`, `/search` … rendered bare feature pages with no Dock. Every route now renders the same shell and **the URL drives the mode**, so the address bar, the Dock and back/forward all agree. |
+| **5. Login opened the last-used tab** | Done | The mode was restored from `sessionStorage`. The mode now comes from the URL and logout clears the per-session state, so a new login lands on the hub (`/`). |
+| **6. Switching tabs lost the open chat** | Done | The chat component kept the open conversation in memory and was unmounted on every switch. The open conversation is now remembered per session and restored on return. |
 
 - Model download flow end-to-end — only the queue/list/history/cancel plumbing was exercised; no multi-GB download was started.
 - WebSocket channel (`/api/v1/auth/ws-token` + socket) — the token endpoint is exercised; a live socket session was not.
 - Vault upload of a PDF (the vault stores encrypted bytes; the PDF path was exercised through the repo indexer).
 - The delegated sub-agents were repeatedly killed by an upstream provider 429, so their sweeps were replaced by the scripts in `testing/e2e/` (t10, t23, t24, t25).
+
+## Still open
+
+- Model download end-to-end (queue/list/history/cancel only; no multi-GB pull).
+- Live WebSocket channel (`/auth/ws-token` + socket) not exercised.
+- Vault upload of a PDF (the vault stores encrypted bytes; PDFs were exercised through the repo indexer).

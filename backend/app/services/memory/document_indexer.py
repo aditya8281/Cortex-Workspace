@@ -302,6 +302,14 @@ class DocumentIndexer:
             logger.warning("Failed to read %s with encoding %s: %s", file_path, encoding, e)
             return None
 
+    def _embedding_model(self, user_id: int | None) -> str | None:
+        """The embedding model this user selected in Settings."""
+        from backend.app.services.intelligence.embedding_service import (
+            resolve_user_embedding_model,
+        )
+
+        return resolve_user_embedding_model(self._db, user_id)
+
     def index_file(self, file_path: str, force: bool = False, user_id: int | None = None) -> bool:
         if not os.path.isfile(file_path):
             return False
@@ -422,7 +430,7 @@ class DocumentIndexer:
         )
 
         texts = [c.content for c in db_chunks]
-        embeddings = self._embedder.embed_batch(texts)
+        embeddings = self._embedder.embed_batch(texts, model=self._embedding_model(doc.user_id))
 
         points = []
         for db_chunk, embedding in zip(db_chunks, embeddings, strict=False):

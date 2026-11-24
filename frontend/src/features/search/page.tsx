@@ -41,13 +41,13 @@ interface PrefixConfig {
 
 // ── Prefix configuration ──────────────────────────────────────────────
 
+// Real scopes, each backed by a working endpoint.
 const PREFIXES: PrefixConfig[] = [
-  { key: "default", label: "All", icon: <SearchIcon size={14} />, available: true, availableIn: "", tooltip: "Search all indexed content", endpoint: "/api/v1/memory/search" },
-  { key: "web", label: "/web", icon: <SearchIcon size={14} />, available: false, availableIn: "v1.11", tooltip: "Web search — planned for v1.11" },
-  { key: "chat", label: "/chat", icon: <ChatIcon size={14} />, available: true, availableIn: "", tooltip: "Search conversations", endpoint: "/api/v1/memory/search" },
-  { key: "code", label: "/code", icon: <CodeIcon size={14} />, available: false, availableIn: "v1.12", tooltip: "Code search — planned for v1.12" },
-  { key: "files", label: "/files", icon: <DocumentIcon size={14} />, available: true, availableIn: "", tooltip: "Search indexed files", endpoint: "/api/v1/memory/search" },
-  { key: "vault", label: "/vault", icon: <VaultIcon size={14} />, available: true, availableIn: "", tooltip: "Search vault contents", endpoint: "/api/v1/privacy/vault/search" },
+  { key: "default", label: "All", icon: <SearchIcon size={14} />, available: true, availableIn: "", tooltip: "Search everything Cortex has indexed", endpoint: "/api/v1/memory/search" },
+  { key: "code", label: "Code", icon: <CodeIcon size={14} />, available: true, availableIn: "", tooltip: "Search code in your indexed folders", endpoint: "/api/v1/memory/search" },
+  { key: "files", label: "Documents", icon: <DocumentIcon size={14} />, available: true, availableIn: "", tooltip: "Search documents in your indexed folders", endpoint: "/api/v1/memory/search" },
+  { key: "chat", label: "Conversations", icon: <ChatIcon size={14} />, available: true, availableIn: "", tooltip: "Search your earlier conversations", endpoint: "/api/v1/memory/conversations/search" },
+  { key: "vault", label: "Vault", icon: <VaultIcon size={14} />, available: true, availableIn: "", tooltip: "Search files in your encrypted vault", endpoint: "/api/v1/privacy/vault/search" },
 ];
 
 // ── Quick filters ─────────────────────────────────────────────────────
@@ -197,6 +197,7 @@ export default function SearchPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [activePrefix, setActivePrefix] = useState<PrefixKey>("default");
+  const [indexedFolders, setIndexedFolders] = useState<{ id: number; repo_name: string }[]>([]);
   const [activeFilter, setActiveFilter] = useState("all");
   const [hasSearched, setHasSearched] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -209,6 +210,14 @@ export default function SearchPage() {
   // Focus input on mount
   useEffect(() => {
     inputRef.current?.focus();
+  }, []);
+
+  // What the user has indexed — search only covers these folders.
+  useEffect(() => {
+    fetch(`${API_BASE}/api/v1/awareness/repos`, { credentials: "include" })
+      .then((r) => (r.ok ? r.json() : { repos: [] }))
+      .then((d) => setIndexedFolders(d.repos ?? []))
+      .catch(() => setIndexedFolders([]));
   }, []);
 
   const currentPrefix = PREFIXES.find(p => p.key === activePrefix) ?? PREFIXES[0];
@@ -227,6 +236,53 @@ export default function SearchPage() {
     setHasSearched(true);
 
     try {
+      if (prefix === "chat") {
+        const res = await fetch(
+          `${API_BASE}/api/v1/memory/conversations/search?query=${encodeURIComponent(trimmed)}`,
+          { credentials: "include" },
+        );
+        if (!res.ok) throw new Error(`Search failed: ${res.status}`);
+        const data = await res.json();
+        const mapped: SearchResult[] = (data.results ?? []).map((c: any) => ({
+          content: c.summary,
+          source: "conversation",
+          score: c.score,
+          file_path: c.title,
+          document_id: null,
+          language: null,
+          chunk_type: null,
+        }));
+        setResults(mapped);
+        setTotal(data.total ?? mapped.length);
+        return;
+      }
+
+      if (prefix === "vault") {
+        const res = await fetch(`${API_BASE}/api/v1/privacy/vault/search`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "X-CSRF-Token": getCsrfToken() },
+          credentials: "include",
+          body: JSON.stringify({ query: trimmed }),
+        });
+        if (!res.ok) throw new Error(`Search failed: ${res.status}`);
+        const data = await res.json();
+        const mapped: SearchResult[] = (data.results ?? []).map((v: any) => ({
+          content: v.is_dir ? "Folder" : "Vault file",
+          source: "vault",
+          score: v.score ?? 0,
+          file_path: v.path,
+          document_id: null,
+          language: null,
+          chunk_type: v.is_dir ? "folder" : "file",
+        }));
+        setResults(mapped);
+        setTotal(mapped.length);
+        return;
+      }
+
+      const contentTypes =
+        prefix === "code" ? ["code"] : prefix === "files" ? ["documents"] : ["code", "documents"];
+
       const res = await fetch(`${API_BASE}/api/v1/memory/search`, {
         method: "POST",
         headers: { "Content-Type": "application/json", "X-CSRF-Token": getCsrfToken() },
@@ -235,6 +291,7 @@ export default function SearchPage() {
           query: trimmed,
           max_results: 20,
           sources: activeFilter === "all" ? ["vector", "fulltext", "graph"] : [activeFilter],
+          content_types: contentTypes,
           diversity: 0.3,
         }),
       });
@@ -251,7 +308,7 @@ export default function SearchPage() {
     } finally {
       setLoading(false);
     }
-  }, [activeFilter]);
+  }, [activeFilter, activePrefix]);
 
   // Debounced search
   const handleQueryChange = useCallback((value: string) => {
@@ -364,6 +421,25 @@ export default function SearchPage() {
             );
           })}
         </div>
+
+        {/* What is searchable */}
+        <p className="mx-auto max-w-2xl mt-2 text-[0.625rem] text-text-muted">
+          {indexedFolders.length === 0 ? (
+            <>
+              Nothing is indexed yet —{" "}
+              <a href="/brain" className="text-accent hover:text-accent/80 underline">
+                choose folders to index
+              </a>{" "}
+              to make them searchable.
+            </>
+          ) : (
+            <>
+              Searching {indexedFolders.length} indexed folder
+              {indexedFolders.length === 1 ? "" : "s"}:{" "}
+              {indexedFolders.map((f) => f.repo_name).join(", ")}
+            </>
+          )}
+        </p>
       </div>
 
       {/* Content area */}

@@ -36,6 +36,21 @@ class _BulkCancelRequest(BaseModel):
     job_ids: list[str]
 
 
+def _infer_capabilities(name: str) -> list[str]:
+    """Fallback capability guess when Ollama cannot be queried."""
+    lower = name.lower()
+    if any(x in lower for x in ("embed", "nomic-bert", "bge", "e5-")):
+        return ["embedding"]
+    caps = ["chat"]
+    if any(x in lower for x in ("code", "coder", "starcoder", "deepseek")):
+        caps.append("code")
+    if any(x in lower for x in ("vision", "llava", "bakllava")):
+        caps.append("vision")
+    if any(x in lower for x in ("reason", "phi", "qwen")):
+        caps.append("reasoning")
+    return caps
+
+
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
@@ -49,9 +64,9 @@ async def list_installed_models(
 
     Reads directly from localhost:11434/api/tags — no DB required.
     """
-    try:
-        import httpx
+    import httpx
 
+    try:
         async with httpx.AsyncClient(base_url=settings.OLLAMA_BASE_URL, timeout=5.0) as client:
             resp = await client.get("/api/tags")
             resp.raise_for_status()
@@ -61,30 +76,44 @@ async def list_installed_models(
         installed = []
 
     result = []
-    for m in installed:
-        name = m.get("name", "")
-        details = m.get("details", {})
-        size_bytes = m.get("size", 0)
-        result.append(
-            {
-                "model_id": name,
-                "display_name": name.replace("-", " ").title(),
-                "family": details.get("family", ""),
-                "parameter_count": _parse_param_count(details.get("parameter_size", "")),
-                "capabilities": [],
-                "variants": [
-                    {
-                        "variant_id": name,
-                        "quantization": details.get("quantization_level", "unknown"),
-                        "size_bytes": size_bytes,
-                        "size_gb": round(size_bytes / (1024**3), 1) if size_bytes else 0,
-                        "downloaded": True,
-                        "parameter_count": _parse_param_count(details.get("parameter_size", "")),
-                        "quality_score": 90.0,
-                    }
-                ],
-            }
-        )
+    async with httpx.AsyncClient(base_url=settings.OLLAMA_BASE_URL, timeout=5.0) as client:
+        for m in installed:
+            name = m.get("name", "")
+            details = m.get("details", {})
+            size_bytes = m.get("size", 0)
+            # Real capabilities from Ollama (/api/show): an embedding model
+            # reports ["embedding"], a chat model reports ["completion", ...].
+            # Without them the client cannot tell the two apart.
+            capabilities: list[str] = []
+            try:
+                show = await client.post("/api/show", json={"model": name})
+                if show.status_code == 200:
+                    caps = show.json().get("capabilities") or []
+                    capabilities = [str(c) for c in caps]
+            except Exception:
+                capabilities = []
+            if not capabilities:
+                capabilities = _infer_capabilities(name)
+            result.append(
+                {
+                    "model_id": name,
+                    "display_name": name.replace("-", " ").title(),
+                    "family": details.get("family", ""),
+                    "parameter_count": _parse_param_count(details.get("parameter_size", "")),
+                    "capabilities": capabilities,
+                    "variants": [
+                        {
+                            "variant_id": name,
+                            "quantization": details.get("quantization_level", "unknown"),
+                            "size_bytes": size_bytes,
+                            "size_gb": round(size_bytes / (1024**3), 1) if size_bytes else 0,
+                            "downloaded": True,
+                            "parameter_count": _parse_param_count(details.get("parameter_size", "")),
+                            "quality_score": 90.0,
+                        }
+                    ],
+                }
+            )
 
     return {"models": result, "installed_count": len(result)}
 

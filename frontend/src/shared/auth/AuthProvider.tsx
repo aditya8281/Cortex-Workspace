@@ -92,6 +92,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     } catch {
       // ignore
     }
+    // Clear per-session UI state so the next login starts on the home page
+    // instead of wherever the previous session happened to be.
+    try {
+      sessionStorage.removeItem("cortex_active_conversation");
+      sessionStorage.removeItem("cortex_last_mode");
+      sessionStorage.removeItem("cortex_generating");
+    } catch {
+      // ignore
+    }
     setUser(null);
     window.location.href = "/auth";
   }, []);

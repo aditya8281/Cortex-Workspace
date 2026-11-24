@@ -41,7 +41,15 @@ export default function ChatPage() {
   const streamConvIdRef = useRef<number | null>(null);
 
   const [conversations, setConversations] = useState<Conversation[]>([]);
-  const [activeId, setActiveId] = useState<number | null>(null);
+  const [activeId, setActiveId] = useState<number | null>(() => {
+    // Restore the conversation that was open before the user switched tabs.
+    try {
+      const saved = sessionStorage.getItem("cortex_active_conversation");
+      return saved ? Number(saved) : null;
+    } catch {
+      return null;
+    }
+  });
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   // Per-conversation generation tracking — survives tab switches
   const generatingRef = useRef<Set<number>>(new Set());
@@ -59,6 +67,16 @@ export default function ChatPage() {
   // Per-conversation tool events — tracks tool calls/results during streaming
   const toolEventsRef = useRef<Map<number, ToolEvent[]>>(new Map());
   const [toolEvents, setToolEvents] = useState<ToolEvent[]>([]);
+  // Remember the open conversation so returning to Chat lands in the same one.
+  useEffect(() => {
+    try {
+      if (activeId == null) sessionStorage.removeItem("cortex_active_conversation");
+      else sessionStorage.setItem("cortex_active_conversation", String(activeId));
+    } catch {
+      /* non-critical */
+    }
+  }, [activeId]);
+
   const isCurrentlyStreaming = activeId != null && generatingIds.has(activeId);
 
   // ── Per-conversation generation tracking ─────────────────────────────
@@ -85,7 +103,20 @@ export default function ChatPage() {
 
   useEffect(() => {
     setSelectedModel(getDefaultModel());
-    modelsDownloads.installed().then((res) => setInstalledModels(res.models)).catch(() => {});
+    modelsDownloads
+      .installed()
+      .then((res) => {
+        // Embedding models cannot answer a chat. They belong with the RAG /
+        // embedding settings, not in the conversation model picker.
+        const chatModels = res.models.filter((m) => !m.capabilities.includes("embedding"));
+        setInstalledModels(chatModels);
+        setSelectedModel((current) =>
+          current && chatModels.some((m) => m.model_id === current)
+            ? current
+            : (chatModels[0]?.model_id ?? null),
+        );
+      })
+      .catch(() => {});
     // Restore generating state from sessionStorage (survives tab switches)
     try {
       const raw = sessionStorage.getItem("cortex_generating");

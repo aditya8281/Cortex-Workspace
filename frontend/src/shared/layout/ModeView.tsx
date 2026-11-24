@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useGSAP } from "@gsap/react";
 import gsap from "gsap";
-import { useModeStack } from "./ModeStack";
+import { usePathname, useRouter } from "next/navigation";
 import { Dock } from "./Dock";
 import { NeuralRibbon } from "./NeuralRibbon";
 import HubPage from "@/features/hub/page";
@@ -16,12 +16,19 @@ import CodePage from "@/features/code/page";
 import UtilityPage from "@/features/utility/page";
 import SettingsPage from "@/features/settings/page";
 import SystemsPage from "@/features/system/page";
+import AgentsPage from "@/features/agents/page";
+import AwarenessPage from "@/features/awareness/page";
+import CognitionPage from "@/features/cognition/page";
+import ExecutionPage from "@/features/execution/page";
 import ProfilePage from "@/features/profile/page";
+import MemoryPage from "@/features/memory/page";
+import NotificationsPage from "@/features/notifications/page";
 import {
   ChatIcon, SearchIcon, BrainIcon, VaultIcon, ModelsIcon,
   CodeIcon, UtilityIcon, SettingsIcon, SystemsIcon, ProfileIcon,
 } from "@/shared/ui/icons";
 import { cn } from "@/shared/lib/utils";
+import { ComingSoon } from "@/shared/ui/ComingSoon";
 
 gsap.registerPlugin(useGSAP);
 
@@ -42,8 +49,25 @@ const MODE_REGISTRY: Record<string, ModeEntry> = {
   code:     { icon: <CodeIcon size={18} />, name: "Code",     Component: CodePage },
   utility:  { icon: <UtilityIcon size={18} />, name: "Utility",  Component: UtilityPage },
   settings: { icon: <SettingsIcon size={18} />, name: "Settings", Component: SettingsPage },
+  system:   { icon: <SystemsIcon size={18} />, name: "Systems",  Component: SystemsPage },
   systems:  { icon: <SystemsIcon size={18} />, name: "Systems",  Component: SystemsPage },
   profile:  { icon: <ProfileIcon size={18} />, name: "Profile",  Component: ProfilePage },
+  agents:   { icon: <ChatIcon size={18} />, name: "Agents",    Component: AgentsPage },
+  awareness:{ icon: <BrainIcon size={18} />, name: "Awareness", Component: AwarenessPage },
+  cognition:{ icon: <BrainIcon size={18} />, name: "Cognition", Component: CognitionPage },
+  execution:{ icon: <CodeIcon size={18} />, name: "Execution", Component: ExecutionPage },
+  intelligence:{ icon: <SearchIcon size={18} />, name: "Intelligence", Component: () => <ComingSoon title="Intelligence" description="Vector search, RAG pipelines and retrieval metrics." version="v1.11" /> },
+  developer:{ icon: <CodeIcon size={18} />, name: "Developer", Component: () => <ComingSoon title="Developer" description="API playground, webhooks and MCP server management." version="v1.12" /> },
+  knowledge:{ icon: <BrainIcon size={18} />, name: "Knowledge", Component: () => <ComingSoon title="Knowledge" description="Browse the knowledge graph and the entities Cortex knows about." version="v1.09" /> },
+  marketplace:{ icon: <ModelsIcon size={18} />, name: "Marketplace", Component: () => <ComingSoon title="Agent Marketplace" description="Discover, install and share community-built agents." version="v1.13" /> },
+  notes:    { icon: <VaultIcon size={18} />, name: "Notes",    Component: () => <ComingSoon title="Notes" description="Rich text notes and document management." version="v1.10" /> },
+  scheduler:{ icon: <UtilityIcon size={18} />, name: "Scheduler", Component: () => <ComingSoon title="Scheduler" description="Recurring tasks, automations and schedules." version="v1.10" /> },
+  tasks:    { icon: <UtilityIcon size={18} />, name: "Tasks",    Component: () => <ComingSoon title="Tasks" description="Break down projects and track deadlines." version="v1.10" /> },
+  memory:   { icon: <BrainIcon size={18} />, name: "Memory",   Component: MemoryPage },
+  notifications: { icon: <ChatIcon size={18} />, name: "Notifications", Component: NotificationsPage },
+  apps:     { icon: <UtilityIcon size={18} />, name: "Apps",     Component: () => <ComingSoon title="Apps" description="Install community apps and MCP servers." version="v1.13" /> },
+  compare:  { icon: <ModelsIcon size={18} />, name: "Compare",  Component: () => <ComingSoon title="Model Comparison" description="Compare models side by side on benchmarks and cost." version="v1.13" /> },
+  docs:     { icon: <VaultIcon size={18} />, name: "Docs",     Component: () => <ComingSoon title="Documentation" description="API references, guides and architecture notes." version="v1.12" /> },
 };
 
 // ── Placeholder mode page ────────────────────────────────────────────
@@ -61,7 +85,13 @@ function PlaceholderMode({ icon, name }: { icon: React.ReactNode; name: string }
 
 // ── Component ─────────────────────────────────────────────────────────
 export function ModeView() {
-  const { currentMode, isHub, pushMode, popMode, goToHub } = useModeStack();
+  // The URL is the single source of truth for the current mode: one router,
+  // every page reachable, and the address bar always shows where you are.
+  const pathname = usePathname() || "/";
+  const router = useRouter();
+  const segment = pathname.split("/").filter(Boolean)[0] ?? "";
+  const currentMode = MODE_REGISTRY[segment] ? segment : "hub";
+  const isHub = currentMode === "hub";
   const [dockVisible, setDockVisible] = useState(true);
   const [transitioning, setTransitioning] = useState(false);
   const [exitingId, setExitingId] = useState<string | null>(null);
@@ -118,18 +148,19 @@ export function ModeView() {
   // Listen for hub:navigate custom event (dispatched by HubPage widgets)
   useEffect(() => {
     function onHubNavigate(e: CustomEvent<{ modeId: string }>) {
-      pushMode(e.detail.modeId);
+      const modeId = e.detail.modeId;
+      router.push(modeId === "hub" ? "/" : `/${modeId}`);
     }
     window.addEventListener("hub:navigate", onHubNavigate as EventListener);
     return () => window.removeEventListener("hub:navigate", onHubNavigate as EventListener);
-  }, [pushMode]);
+  }, [router]);
 
   const handleModeChange = (modeId: string) => {
     if (modeId === currentMode) return;
     setExitingId(currentMode);
     setTransitioning(true);
     requestAnimationFrame(() => {
-      pushMode(modeId);
+      router.push(modeId === "hub" ? "/" : `/${modeId}`);
       setTimeout(() => { setTransitioning(false); setExitingId(null); }, 200);
     });
   };
@@ -138,10 +169,8 @@ export function ModeView() {
     setExitingId(currentMode);
     setTransitioning(true);
     requestAnimationFrame(() => {
-      const popped = popMode();
-      if (popped) {
-        setTimeout(() => { setTransitioning(false); setExitingId(null); }, 200);
-      }
+      router.push("/");
+      setTimeout(() => { setTransitioning(false); setExitingId(null); }, 200);
     });
   };
 
@@ -228,3 +257,5 @@ export function ModeView() {
     </div>
   );
 }
+
+export default ModeView;

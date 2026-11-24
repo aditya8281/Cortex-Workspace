@@ -23,6 +23,21 @@ export interface ConsentItem {
   created_at: string;
 }
 
+export interface ModelSettings {
+  inference_backend: string;
+  huggingface_token: string | null;
+  auto_download: boolean;
+  max_concurrent_downloads: number;
+  /** Embedding model used to index this user's documents and memories. */
+  embedding_model: string | null;
+}
+
+export interface InstalledModelLite {
+  model_id: string;
+  display_name: string;
+  capabilities: string[];
+}
+
 export const settingsApi = {
   getProfile: () => apiFetch<UserProfile>("/auth/me"),
   updateProfile: (data: Partial<{ nickname: string; bio: string; full_name: string }>) =>
@@ -47,4 +62,15 @@ export const settingsApi = {
 
   getVaultStatus: () =>
     apiFetch<{ locked: boolean; has_vault_password: boolean }>("/privacy/vault/status"),
+
+  getModelSettings: () => apiFetch<ModelSettings>("/privacy/models/settings"),
+
+  updateModelSettings: (data: Partial<ModelSettings>) =>
+    apiFetch<ModelSettings>("/privacy/models/settings", {
+      method: "PUT",
+      body: data,
+    }),
+
+  installedModels: () =>
+    apiFetch<{ models: InstalledModelLite[] }>("/models/installed"),
 };
