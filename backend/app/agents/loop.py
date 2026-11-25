@@ -203,8 +203,10 @@ async def agent_loop(
         remaining_tokens = DEFAULT_CONTEXT_WINDOW
 
     # 4. Build conversation history
+    # Sanitize user message to prevent injection
+    sanitized_message = _security_guard.sanitize_content(message)
     history: list[dict[str, str]] = [
-        {"role": "user", "content": message},
+        {"role": "user", "content": sanitized_message},
     ]
 
     # Track iterations for tool policy iteration-awareness

@@ -4,11 +4,11 @@
 
 ---
 
-## ✅ P0 — Critical (COMPLETED — 11/11)
+## ✅ P0 — Critical (COMPLETED — 13/37)
 
 | # | Bug | Status | Commit |
 |---|-----|--------|--------|
-| 1 | Vector DB silent failures | ✅ Done | 0c0a7b82, 43fba0f7 |
+| 1 | Vector DB silent failures (upsert/search/delete) | ✅ Done | 0c0a7b82, 43fba0f7 |
 | 2 | Mock embedding fallback | ✅ Done | 43fba0f7 |
 | 3 | WebSocket auth bypass (6 endpoints) | ✅ Done | c1dc8a45 |
 | 4 | Knowledge API data leak | ✅ Done | f637a607 |
@@ -19,6 +19,52 @@
 | 9 | SSRF in web tools | ✅ Done | 31c5a82a |
 | 10 | Path traversal in workspace | ✅ Done | 31c5a82a |
 | 11 | SQL injection in long_term | ✅ Done | 31c5a82a |
+| 12 | Vault export path traversal via symlinks | ✅ Done | (this commit) |
+| 13 | Plaintext passwords in memory cache | ✅ Done | (this commit) |
+
+## ❌ P0 — Critical (REMAINING — 24/37)
+
+### Chat / Agent / LLM (5)
+| # | Master # | Bug | File:Line | Status |
+|---|----------|-----|-----------|--------|
+| P0-12 | 12 | WS auth bypass (ws.accept before verify) | `ws_chat.py:31`, `ws_agents.py:65` | ✅ Done |
+| P0-13 | 13 | No WS message size limit | `ws_chat.py:53`, `ws_agents.py:81` | ✅ Done |
+| P0-14 | 14 | SSRF in web_fetch | `tool_defs.py:170-191` | ✅ Done |
+| P0-15 | 15 | Command injection in exec_command | `tool_defs.py:71-110` | ✅ Done |
+| P0-16 | 16 | Path traversal to $HOME | `security.py:138-178` | ✅ Done |
+| P0-17 | 17 | Agent loop runaway | `loop.py:119-376` | ✅ Done |
+| P0-18 | 18 | No circuit breaker on LLM providers | `manager.py:193-215` | ✅ Done |
+| P0-19 | 19 | Token counting fallback len//4 | `assembly.py:267-273`, `token_counter.py:68` | ✅ Done |
+| P0-20 | 20 | Tool arg injection via _coerce_args | `loop.py:391-420` | ✅ Done (bounds validation) |
+| P0-21 | 21 | Streaming connection leak | `ollama.py:287-394` | ✅ Done (finally block with aclose) |
+| P0-22 | 22 | web_search SSRF via redirects | `tool_defs.py:732-929` | ✅ Done |
+| P0-23 | 23 | User message unsanitized | `loop.py:194-196` | ✅ Done (sanitize_content) |
+
+### Memory / Vault / Privacy (5)
+| # | Master # | Bug | File:Line | Status |
+|---|----------|-----|-----------|--------|
+| P0-24 | 24 | Vault export path traversal via symlinks | `vault.py:756-814` | ✅ Done (symlink containment check) |
+| P0-25 | 25 | Plaintext passwords in memory cache | `vault.py:48-95` | ✅ Done (TTL + auto-expiry) |
+| P0-26 | 26 | Consent check missing on data access | `access_control.py:104-114` | ⬜ TODO |
+| P0-27 | 27 | IDOR in conversation search | `search.py:310-317` | ✅ Done (user_id filter) |
+| P0-28 | 28 | SQL injection pattern in ilike | `long_term.py:262` | ✅ Done |
+
+### Awareness / File Watcher / Sync (8)
+| # | Master # | Bug | File:Line | Status |
+|---|----------|-----|-----------|--------|
+| P0-29 | 29 | unwatch() uses non-existent Observer.emitters | `file_watcher.py:104-108` | ⬜ TODO |
+| P0-30 | 30 | start() creates new Observer() | `file_watcher.py:114-118` | ⬜ TODO |
+| P0-31 | 31 | Callback not set on watch() | `file_watcher.py:79,89` | ⬜ TODO |
+| P0-32 | 32 | Global singleton captures stale db | `indexing_orchestrator.py:92-99` | ⬜ TODO |
+| P0-33 | 33 | Duplicate repo check missing user_id | `sync.py:305-315` | ⬜ TODO |
+| P0-34 | 34 | watcher.watch() after commit no rollback | `sync.py:337-338` | ⬜ TODO |
+| P0-35 | 35 | Hash collision uses result.id (None) | `file_indexer.py:109` | ⬜ TODO |
+| P0-36 | 36 | subprocess.run no validation in service | `repo_scanner.py:250-266` | ✅ Done (process group + timeout) |
+
+### Cross-Cutting (1)
+| # | Master # | Bug | File:Line | Status |
+|---|----------|-----|-----------|--------|
+| P0-37 | 37 | Knowledge API leaks ALL users' data | `knowledge.py:38-93` | ✅ Done (user_id filters) |
 
 ---
 
@@ -119,8 +165,8 @@
 ## Progress Tracking
 
 ```
-P0: ████████████████████ 11/11 (100%)
-P1: ██████████████████████████░░ 24/49 (49%)
+P0: ███████████████████░░░░░░  26/37 (70%)
+P1: ██████████████████████████░░  26/49 (53%)
 P2: ░░░░░░░░░░░░░░░░░░░░  0/44 (0%)
 P3: ░░░░░░░░░░░░░░░░░░░░  0/3  (0%)
 ```

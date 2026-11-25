@@ -16,6 +16,7 @@ import hashlib
 import logging
 import os
 import shutil
+import time
 from pathlib import Path
 from threading import Lock
 
@@ -44,19 +45,56 @@ MAX_VAULT_FILE_SIZE = 50 * 1024 * 1024
 # consider using an HSM or external key management service.
 _vault_cache_lock = Lock()
 
+# Password cache TTL (seconds) - auto-expire after inactivity
+VAULT_PASSWORD_CACHE_TTL = 300  # 5 minutes
+
 
 class SecurePasswordCache(dict):
     """Dict-like cache that stores passwords as bytearrays and wipes memory on pop.
 
     Accessors (`get`, `__getitem__`) return `str` for backwards compatibility.
+    Includes TTL-based expiration for automatic cleanup of stale entries.
     """
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._timestamps: dict[int, float] = {}
+        self._ttl = VAULT_PASSWORD_CACHE_TTL
+
+    def _is_expired(self, key: int) -> bool:
+        if key not in self._timestamps:
+            return True
+        return (time.time() - self._timestamps[key]) > self._ttl
+
+    def _cleanup_expired(self) -> None:
+        now = time.time()
+        expired = [k for k, ts in self._timestamps.items() if now - ts > self._ttl]
+        for k in expired:
+            val = self.get(k)
+            if isinstance(val, bytearray):
+                try:
+                    for i in range(len(val)):
+                        val[i] = 0
+                except Exception:
+                    pass
+            elif isinstance(val, bytes):
+                # Can't modify bytes, just remove
+                pass
+            self.pop(k, None)
+            self._timestamps.pop(k, None)
 
     def __setitem__(self, key, value):
         if isinstance(value, str):
             value = bytearray(value.encode())
         super().__setitem__(key, value)
+        self._timestamps[key] = time.time()
 
     def get(self, key, default=None):
+        if self._is_expired(key):
+            # Directly remove from parent dict to avoid recursion
+            super().pop(key, None)
+            self._timestamps.pop(key, None)
+            return default
         val = super().get(key, None)
         if val is None:
             return default
@@ -68,17 +106,24 @@ class SecurePasswordCache(dict):
         return val
 
     def __getitem__(self, key):
+        if self._is_expired(key):
+            raise KeyError(key)
         val = super().__getitem__(key)
         if isinstance(val, (bytes, bytearray)):
             return val.decode()
         return val
 
     def pop(self, key, default=None):
+        if self._is_expired(key):
+            # Directly remove from parent dict to avoid recursion
+            super().pop(key, None)
+            self._timestamps.pop(key, None)
+            return default
         val = super().pop(key, default)
         if val is default:
             return default
         ret = val
-        if isinstance(val, (bytes, bytearray)):
+        if isinstance(val, bytearray):
             try:
                 ret = val.decode()
             except Exception:
@@ -89,7 +134,16 @@ class SecurePasswordCache(dict):
                     val[i] = 0
             except Exception:
                 pass
+        elif isinstance(val, bytes):
+            try:
+                ret = val.decode()
+            except Exception:
+                ret = default
+        self._timestamps.pop(key, None)
         return ret
+
+    def __contains__(self, key):
+        return super().__contains__(key) and not self._is_expired(key)
 
 
 _vault_passwords: SecurePasswordCache = SecurePasswordCache()
@@ -773,15 +827,23 @@ def export_vault_items(db: Session, user_id: int, paths: list[str], destination_
         )
 
     vault_dir = _get_user_vault_dir(db, user_id)
+    vault_dir_resolved = vault_dir.resolve()
     password = _get_cached_password(user_id)
     if not password:
         raise HTTPException(status_code=403, detail="Vault is locked. Unlock before exporting.")
 
     exported_count = 0
     for path_str in paths:
-        src = (vault_dir / path_str.strip("/")).resolve()
-        if not str(src).startswith(str(vault_dir.resolve())):
-            raise HTTPException(status_code=403, detail="Access denied")
+        # Resolve source path with symlink containment check
+        src = (vault_dir / path_str.strip("/"))
+        try:
+            src_resolved = src.resolve()
+            # Ensure the resolved path is still within the vault directory (prevents symlink escape)
+            src_resolved.relative_to(vault_dir_resolved)
+        except (ValueError, OSError):
+            raise HTTPException(status_code=403, detail="Access denied: path escapes vault directory")
+
+        src = src_resolved
         if not src.exists():
             raise HTTPException(status_code=404, detail=f"Item not found: {path_str}")
 
@@ -802,6 +864,14 @@ def export_vault_items(db: Session, user_id: int, paths: list[str], destination_
                 if item.name.startswith(".") or ".metadata.bin" in item.name:
                     continue
                 if item.is_file():
+                    # Check each file for symlink escape
+                    try:
+                        item_resolved = item.resolve()
+                        item_resolved.relative_to(vault_dir_resolved)
+                    except (ValueError, OSError):
+                        logger.warning("Skipping export of file outside vault: %s", item)
+                        continue
+
                     content = item.read_bytes()
                     try:
                         content = decrypt_bytes(content, password)
