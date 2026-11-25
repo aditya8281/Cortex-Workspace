@@ -5,7 +5,7 @@ const PUBLIC_PATHS = ["/auth", "/auth/register", "/api", "/_next", "/favicon.ico
 const PROTECTED_PATHS = [
   "/", "/chat", "/agents", "/models", "/system",
   "/settings", "/vault", "/privacy", "/memory", "/search",
-  "/cognition", "/execution", "/awareness",
+  "/cognition", "/execution", "/awareness", "/notifications",
 ];
 
 export function middleware(request: NextRequest) {

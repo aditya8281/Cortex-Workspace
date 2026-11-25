@@ -8,7 +8,7 @@ import logging
 import time
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
@@ -44,6 +44,8 @@ class SearchRequest(BaseModel):
     cursor: str | None = None  # Base64-encoded cursor for pagination
     node_type: str | None = None  # Filter by node type (function, class, etc.)
     language: str | None = None  # Filter by programming language
+    # Which kind of indexed content to search: code, documents, or both.
+    content_types: list[str] = Field(default=["code", "documents"])
 
 
 class SearchResult(BaseModel):
@@ -68,7 +70,7 @@ class SearchResponse(BaseModel):
 async def unified_search(
     request: SearchRequest,
     db: Session = Depends(get_db),
-    _user: Any = Depends(get_current_user),
+    current_user: Any = Depends(get_current_user),
 ):
     try:
         retrieval = HybridRetrievalV2(db)
@@ -84,6 +86,10 @@ async def unified_search(
             diversity_penalty=request.diversity,
             node_type=request.node_type,
             language=request.language,
+            content_types=request.content_types,
+            # Scope retrieval to the caller's own repositories. Without this
+            # the search spans every indexed repo in the instance.
+            user_id=current_user.id,
         )
         latency_ms = (time.time() - start_time) * 1000
 
@@ -161,11 +167,18 @@ async def unified_search_get(
     repo_id: int | None = None,
     max_results: int = 20,
     cursor: str | None = None,
+    content_types: list[str] | None = None,
     db: Session = Depends(get_db),
-    _user: Any = Depends(get_current_user),
+    current_user: Any = Depends(get_current_user),
 ):
-    request = SearchRequest(query=query, repo_id=repo_id, max_results=max_results, cursor=cursor)
-    return await unified_search(request, db, _user)
+    request = SearchRequest(
+        query=query,
+        repo_id=repo_id,
+        max_results=max_results,
+        cursor=cursor,
+        content_types=content_types or ["code", "documents"],
+    )
+    return await unified_search(request, db, current_user)
 
 
 class SearchAnswerRequest(BaseModel):
@@ -187,32 +200,68 @@ async def search_with_answer(
     current_user: User = Depends(get_current_user),
 ):
     """Search and synthesize an AI answer from results."""
+    from backend.app.db.session import SessionLocal
     from backend.app.services.intelligence.llm.manager import llm_manager
     from backend.app.services.intelligence.llm.provider import LLMMessage
+    from backend.app.services.memory.assembly import ContextAssemblyService
+    from backend.app.services.memory.protocol import ContextRequest
+    from backend.app.services.memory.providers import build_default_providers
 
     retrieval = HybridRetrievalV2(db)
     results = retrieval.retrieve(
         query=payload.query,
         repo_id=payload.repo_id,
         limit=payload.max_results or 10,
+        # Scope retrieval to the caller's own repositories.
+        user_id=current_user.id,
     )
 
+    # Build code context from retrieval results
     context_parts: list[str] = []
     for r in results:
         context_parts.append(f"[{r.source}: {r.file_path or 'unknown'}]\n{r.content[:500]}")
 
-    context = "\n\n".join(context_parts[:10])
+    code_context = "\n\n".join(context_parts[:10])
+
+    # Build protocol context (profile, preferences, memories, past_conversations, rag)
+    try:
+        assembler = ContextAssemblyService(build_default_providers("chat"))
+        resolved_model = await llm_manager.resolve_model_id(None)
+        model_context_window = await llm_manager.resolve_context_window(resolved_model, db=db)
+
+        # Include code context in operational prompt
+        operational_prompt = (
+            f"Relevant code context from search:\n{code_context}\n\n"
+            "Answer the user's question using the provided context. "
+            "Be concise and cite sources. If the context doesn't contain enough info, say so."
+        )
+
+        context_request = ContextRequest(
+            session_factory=SessionLocal,
+            user_id=current_user.id,
+            user_message=payload.query,
+            conversation_id=None,
+            repo_id=payload.repo_id,
+            model_context_window=model_context_window,
+            reserved_output_tokens=max(1024, int(model_context_window * 0.10)),
+            tool_overhead_tokens=0,
+            base_prompt="",
+            operational_prompt=operational_prompt,
+            purpose="chat",
+        )
+        assembled = await assembler.build(context_request)
+        system_prompt = assembled.system_prompt
+    except Exception as exc:
+        logger.warning("Protocol context assembly failed, using fallback: %s", exc)
+        system_prompt = (
+            "You are Cortex, a helpful AI assistant. Answer the user's question using the provided context. "
+            "Be concise and cite sources. If the context doesn't contain enough info, say so."
+        )
 
     try:
         messages = [
-            LLMMessage(
-                role="system",
-                content=(
-                    "You are Cortex, a helpful AI assistant. Answer the user's question using the provided context. "
-                    "Be concise and cite sources. If the context doesn't contain enough info, say so."
-                ),
-            ),
-            LLMMessage(role="user", content=f"Context:\n{context}\n\nQuestion: {payload.query}"),
+            LLMMessage(role="system", content=system_prompt),
+            LLMMessage(role="user", content=payload.query),
         ]
         response = await llm_manager.chat(messages, max_tokens=1024, temperature=0.3)
         answer = response.content
@@ -233,3 +282,55 @@ async def search_with_answer(
             for r in results[:5]
         ],
     }
+
+
+class ConversationSearchResult(BaseModel):
+    conversation_id: int
+    title: str
+    summary: str
+    score: float
+
+
+class ConversationSearchResponse(BaseModel):
+    query: str
+    results: list[ConversationSearchResult]
+    total: int
+
+
+@router.get("/conversations/search", response_model=ConversationSearchResponse)
+async def search_conversations(
+    query: str = Query(..., min_length=1, max_length=500),
+    limit: int = Query(20, ge=1, le=50),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Search the user's own conversation summaries."""
+    from backend.app.models.memory.conversation_summary import ConversationSummary
+
+    needle = query.strip().lower()
+    rows = (
+        db.query(ConversationSummary)
+        .filter(ConversationSummary.user_id == current_user.id)
+        .order_by(ConversationSummary.created_at.desc())
+        .limit(500)
+        .all()
+    )
+    scored: list[tuple[float, ConversationSummary]] = []
+    for row in rows:
+        title = (row.title or "").lower()
+        summary = (row.summary or "").lower()
+        if needle in title:
+            scored.append((1.0, row))
+        elif needle in summary:
+            scored.append((0.6, row))
+    scored.sort(key=lambda item: -item[0])
+    results = [
+        ConversationSearchResult(
+            conversation_id=row.conversation_id,
+            title=row.title,
+            summary=row.summary[:400],
+            score=score,
+        )
+        for score, row in scored[:limit]
+    ]
+    return ConversationSearchResponse(query=query, results=results, total=len(results))

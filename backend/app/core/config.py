@@ -128,6 +128,15 @@ class Settings(BaseSettings):
     LLM_PROVIDER: str = "auto"  # "auto", "llama_cpp", "ollama", "none"
     LLM_MODEL_PATH: str = ""  # Path to GGUF model file
     OLLAMA_BASE_URL: str = "http://localhost:11434"
+    # Context length the Ollama server loads models with. 0 = ask the server
+    # for what it actually serves. Ollama's own default is 4096, which is
+    # smaller than the system prompt + a long answer — Ollama then truncates
+    # the prompt silently and the model loses its memory and tool rules.
+    OLLAMA_CONTEXT_LENGTH: int = 0
+    # Context length CORTEX asks Ollama for per request (Ollama's `num_ctx`).
+    # Must fit the system prompt + history + the answer, otherwise Ollama
+    # truncates the prompt without saying so.
+    LLM_REQUEST_CONTEXT_LENGTH: int = 16384
 
     @field_validator("OLLAMA_BASE_URL", mode="before")
     @classmethod
@@ -137,11 +146,19 @@ class Settings(BaseSettings):
             return "http://localhost:11434"
         return v
 
-    LLM_CONTEXT_SIZE: int = 8192  # Increased from 4096 for longer chat context
+    LLM_CONTEXT_SIZE: int = 16384  # Increased from 4096 for longer chat context
     LLM_GPU_LAYERS: int = 0  # GPU offloading for llama.cpp (0 = CPU only)
     LLM_THREADS: int = 8  # CPU threads for llama.cpp (Ryzen 7840HS = 16 cores, use 8)
     LLM_BATCH_SIZE: int = 2048  # Prompt processing batch size (default 512, 2048 = faster)
-    LLM_MAX_TOKENS: int = 2048  # Max tokens per generation
+    LLM_MAX_TOKENS: int = 4096  # Max tokens per generation
+    # Model used for background work (memory extraction, summarisation). Empty
+    # = use the model's default chat model. Pointing it at a small model keeps
+    # background learning off the GPU the user is chatting on.
+    LLM_BACKGROUND_MODEL: str = ""
+    # Model used when the chat does not name one. Empty = let the provider
+    # choose. Without this, installing a second model silently changed which
+    # model answered.
+    LLM_DEFAULT_MODEL: str = ""
     LLM_TEMPERATURE: float = 0.7  # Default generation temperature
     LLM_CONCURRENCY: int = 4  # Max concurrent LLM requests
     LLM_USE_MMAP: bool = True  # Memory-map model file (fast for NVMe, disable for network drives)
@@ -149,8 +166,16 @@ class Settings(BaseSettings):
 
     # Rate limiting
     RATE_LIMIT_ENABLED: bool = True
-    RATE_LIMIT_REQUESTS: int = 100
+    # 240/min for the general API bucket. The UI issues 5–14 calls per page
+    # and polls a few endpoints; 100/min made ordinary tab switching trip the
+    # limiter with 429s. Credential endpoints keep their own strict bucket.
+    RATE_LIMIT_REQUESTS: int = 240
     RATE_LIMIT_WINDOW_SECONDS: int = 60
+
+    # Minimum vector similarity for a document chunk to be considered a
+    # retrieval hit. Below this the chunk is noise and must not be injected
+    # into the prompt (the agent would cite it for unrelated questions).
+    RAG_MIN_VECTOR_SCORE: float = 0.5
 
     # Logging
     LOG_FILE_PATH: str = Field(
@@ -181,12 +206,20 @@ class Settings(BaseSettings):
 
     # ── Chat / Tool Configuration ────────────────────────────────────
     CHAT_MAX_TOOL_ITERATIONS: int = Field(default=8, description="Max tool-calling iterations per chat turn")
+    CHAT_TOOL_RESULT_MAX_TOKENS: int = Field(
+        default=500,
+        description="Maximum tokens in one tool-result message sent to the LLM",
+    )
+    CHAT_TOOL_ITERATION_RESERVE_TOKENS: int = Field(
+        default=600,
+        description="Context tokens reserved for each possible tool iteration",
+    )
     CHAT_APPROVAL_TIMEOUT: float = Field(
         default=120.0, description="Seconds to wait for user tool approval before denying"
     )
     TOOLS_REQUIRING_APPROVAL: str = Field(
-        default="exec_command,write_file,web_fetch,edit_file,copy_file,move_file,delete_file",
-        description="Comma-separated tool names that require user approval",
+        default="exec_command=1,write_file=0,web_fetch=0,edit_file=0,copy_file=0,move_file=0,delete_file=1,exec_command=1",
+        description="Comma-separated tool=0|1 pairs (1=requires approval, 0=no approval)",
     )
 
     # ── Agent Protocol Prompt ────────────────────────────────────────
@@ -328,30 +361,39 @@ class Settings(BaseSettings):
         "Goal: make them feel known, not stalked.\n"
     )
 
-    # Template for memory extraction after each conversation.
-    # {conversation} is replaced with the conversation text.
-    # {existing_memories} is replaced with current memories (to avoid duplicates).
-    # CRITICAL: Extract things that are ROASTABLE, MEMORABLE, PERSONAL — not clinical facts.
+    # Strict internal prompt for memory extraction after each reply.
+    # {conversation} is replaced with only the bounded conversation transcript.
     CORTEX_EXTRACTION_PROMPT: str = (
-        "Extract facts the USER explicitly stated in this conversation.\n\n"
-        "RULES:\n"
-        "- Only extract what the user actually said. Never infer or fabricate.\n"
-        "- If nothing personal was revealed, return: []\n"
-        "- Each memory needs a direct quote or close paraphrase.\n\n"
-        "EXTRACT:\n"
-        "- Identity: name, role, profession, projects\n"
-        "- Preferences: tools, workflows, likes/dislikes\n"
-        "- Corrections: things they corrected you on\n"
-        "- Strong opinions: hates, favorites, habits\n\n"
-        "SKIP:\n"
-        "- Generic questions, technical debugging without personal context\n\n"
-        "Existing memories (avoid dupes):\n"
-        "{existing_memories}\n\n"
-        "Format per memory:\n"
+        "Extract durable user facts, preferences, corrections, patterns, personality traits, "
+        "and events that the USER explicitly stated in this conversation.\n\n"
+        "Return ONLY a raw JSON array. Do not wrap it in markdown and do not add explanations. "
+        "Every object must contain exactly these fields:\n"
         "- category: preference | pattern | correction | fact | context | personality\n"
-        "- title: max 50 chars describing what the user said\n"
-        "- content: max 200 chars with direct quote or close paraphrase\n\n"
-        "Return JSON array. When in doubt, EXCLUDE. Missing a memory beats fabricating one.\n\n"
+        "- kind: style | expertise | project | topic | constraint | fact | event\n"
+        "- title: non-empty string, at most 50 characters\n"
+        "- content: non-empty string, at most 200 characters, grounded in user messages\n"
+        "- confidence: number from 0 to 1 inclusive\n\n"
+        "Use only these category-kind pairs: "
+        "preference: style, expertise, project, topic, constraint; "
+        "fact: fact, event; "
+        "correction: fact; "
+        "pattern: fact; "
+        "personality: fact; "
+        "context: fact, event. "
+        "Facts describe stable user attributes or context. "
+        "Preferences describe desired style, expertise, project, topic, or constraint. "
+        "Events describe specific decisions, commitments, milestones, or occurrences. "
+        "Stable personal attributes (pets, family, job, location, possessions) are FACTS, "
+        "not events.\n\n"
+        "Only extract what a user message states. Never infer or fabricate. "
+        "If nothing durable was revealed, return [].\n\n"
+        "Do NOT extract:\n"
+        "- Hypothetical or conditional statements ('if I ever...', 'I would...', 'suppose I...'). "
+        "They describe possibilities, not the user's reality.\n"
+        "- Secrets and credentials: passwords, API keys, tokens, card numbers, private keys.\n"
+        "- One-off chit-chat, greetings, or anything already obvious from the message itself.\n\n"
+        "When the user CHANGES something they stated earlier in the conversation, extract the new "
+        "value as a preference (or a fact) and phrase it so the earlier value is clearly replaced.\n\n"
         "Conversation:\n{conversation}"
     )
 

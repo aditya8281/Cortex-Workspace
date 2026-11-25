@@ -38,14 +38,14 @@ export function RunHistory({
             {run.status}
           </Badge>
           <div className="flex-1 min-w-0">
-            <p className="text-sm text-text-primary truncate">{run.input}</p>
-            {run.agent_name && (
-              <p className="text-xs text-text-muted mt-0.5">{run.agent_name}</p>
-            )}
+            <p className="text-sm text-text-primary truncate">{run.input_text}</p>
+            <p className="text-xs text-text-muted mt-0.5">
+              agent #{run.agent_id}
+            </p>
           </div>
           <div className="text-right flex-shrink-0">
             <span className="text-xs text-text-muted font-mono">
-              {run.token_usage.toLocaleString()} tok
+              {new Date(run.created_at).toLocaleDateString()}
             </span>
           </div>
         </button>

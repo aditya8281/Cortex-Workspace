@@ -131,6 +131,12 @@ export const episodicMemory = {
       `/memory/episodic/search?query=${encodeURIComponent(params.query)}&limit=${params.limit ?? 10}`,
     ),
 
+  update: (
+    id: number,
+    data: { content?: string; emotion?: string; importance?: number; context?: Record<string, any> },
+  ) =>
+    apiFetch<EpisodicMemory>(`/memory/episodic/${id}`, { method: "PATCH", body: data }),
+
   delete: (id: number) =>
     apiFetch<void>(`/memory/episodic/${id}`, { method: "DELETE" }),
 };
@@ -156,6 +162,12 @@ export const semanticMemory = {
     apiFetch<{ results: SemanticMemory[]; query: string; count: number }>(
       `/memory/semantic/search?query=${encodeURIComponent(params.query)}&limit=${params.limit ?? 10}`,
     ),
+
+  update: (
+    id: number,
+    data: { content?: string; category?: string; source?: string; confidence?: number },
+  ) =>
+    apiFetch<SemanticMemory>(`/memory/semantic/${id}`, { method: "PATCH", body: data }),
 
   delete: (id: number) =>
     apiFetch<void>(`/memory/semantic/${id}`, { method: "DELETE" }),
@@ -285,6 +297,140 @@ export const memoryForget = {
 
   stats: () =>
     apiFetch<Record<string, any>>("/memory/forget/stats"),
+};
+
+// ── Preferences ────────────────────────────────────────────────────────────
+
+export interface PreferenceEntry {
+  id: number;
+  kind: string;
+  key: string;
+  value: string;
+  confidence: number;
+  source: string;
+  source_id: number | null;
+  last_seen_at: string | null;
+  is_active: boolean;
+}
+
+export const preferences = {
+  list: () => apiFetch<PreferenceEntry[]>("/memory/context/preferences"),
+
+  upsert: (data: { kind: string; key: string; value: string }) =>
+    apiFetch<PreferenceEntry>("/memory/context/preferences", { method: "PUT", body: data }),
+
+  update: (
+    id: number,
+    data: { value?: string; confidence?: number; is_active?: boolean },
+  ) =>
+    apiFetch<PreferenceEntry>(`/memory/context/preferences/${id}`, {
+      method: "PATCH",
+      body: data,
+    }),
+
+  remove: (id: number) =>
+    apiFetch<{ status: string }>(`/memory/context/preferences/${id}`, { method: "DELETE" }),
+};
+
+// ── Context Preview ─────────────────────────────────────────────────────────
+
+export interface ContextPreviewBlock {
+  provider: string;
+  title: string;
+  text: string;
+  tokens: number;
+  priority: number;
+  /** Items are provider-specific: strings, or objects with title/text. */
+  items: Array<string | { title?: string; text?: string; [key: string]: unknown }>;
+}
+
+export interface ContextPreview {
+  system_prompt: string;
+  blocks: ContextPreviewBlock[];
+  total_tokens: number;
+  fixed_tokens: number;
+  budget_tokens: number;
+  remaining_tokens: number;
+  budget: Record<string, unknown>;
+  dropped: unknown[];
+  adaptation_instruction: string;
+}
+
+export const contextPreview = {
+  preview: (query: string) =>
+    apiFetch<ContextPreview>(
+      `/memory/context/preview?query=${encodeURIComponent(query)}`,
+    ),
+};
+
+// ── Knowledge Entries ───────────────────────────────────────────────────────
+
+export interface KnowledgeEntry {
+  id: number;
+  user_id: number;
+  title: string;
+  content: string;
+  category: string | null;
+  source_path: string | null;
+  tags: string[];
+  embedding_id: string | null;
+  created_at: string | null;
+  updated_at: string | null;
+}
+
+export const knowledgeEntries = {
+  list: (params?: { limit?: number; offset?: number; category?: string }) => {
+    const qs = new URLSearchParams();
+    if (params?.limit) qs.set("limit", String(params.limit));
+    if (params?.offset) qs.set("offset", String(params.offset));
+    if (params?.category) qs.set("category", params.category);
+    const query = qs.toString();
+    return apiFetch<{
+      total: number;
+      count: number;
+      offset: number;
+      limit: number;
+      categories: string[];
+      entries: KnowledgeEntry[];
+    }>(`/memory${query ? `?${query}` : ""}`);
+  },
+
+  create: (data: {
+    title: string;
+    content: string;
+    category?: string;
+    source_path?: string | null;
+    tags?: string[];
+  }) =>
+    apiFetch<{ status: string; entry: KnowledgeEntry }>("/memory", {
+      method: "POST",
+      body: data,
+    }),
+
+  update: (
+    id: number,
+    data: {
+      title?: string;
+      content?: string;
+      category?: string;
+      source_path?: string | null;
+      tags?: string[];
+    },
+  ) =>
+    apiFetch<{ status: string; entry: KnowledgeEntry }>(`/memory/${id}`, {
+      method: "PUT",
+      body: data,
+    }),
+
+  delete: (id: number) =>
+    apiFetch<{ status: string }>(`/memory/${id}`, { method: "DELETE" }),
+
+  /** Re-embed entries in the background (after switching embedding model). */
+  bulkEmbed: (entryIds: number[]) =>
+    apiFetch<{ status: string; job_id: string }>("/memory/bulk-embed", {
+      method: "POST",
+      body: { entry_ids: entryIds },
+    }),
 };
 
 // ── Knowledge ──────────────────────────────────────────────────────────────

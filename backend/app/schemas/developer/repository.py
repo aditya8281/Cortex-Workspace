@@ -64,6 +64,9 @@ class RepoIndexStatusResponse(BaseModel):
     indexed: int
     pending: int
     errors: int
+    # Documents (PDF, DOCX, plain text, …) are indexed alongside code chunks.
+    documents_indexed: int = 0
+    document_chunks: int = 0
     last_indexed_at: str | None = None
 
 

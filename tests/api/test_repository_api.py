@@ -2,6 +2,8 @@
 
 from unittest.mock import AsyncMock, MagicMock, patch
 
+from backend.app.api.deps import get_db
+
 HEADERS = {"Authorization": "Bearer fake-token"}
 
 
@@ -174,3 +176,45 @@ def test_get_repo_graph(client, mock_auth, db_session):
         data = resp.json()
         assert "nodes" in data
         assert "edges" in data
+
+
+def test_create_repo_accepts_any_folder_on_the_machine(client, mock_auth, tmp_path):
+    """The user may index any folder they name — not only their storage root."""
+    from backend.app.models.awareness.repo_index import RepoIndex
+
+    outside = tmp_path / "somewhere-else"
+    outside.mkdir()
+    (outside / "note.md").write_text("hello")
+
+    resp = client.post(
+        "/api/v1/awareness/repos",
+        json={"name": "Outside", "path": str(outside)},
+        headers=HEADERS,
+    )
+    assert resp.status_code == 200
+    repo_id = resp.json()["repo"]["id"]
+
+    db_session = next(client.app.dependency_overrides[get_db]())
+    try:
+        repo = db_session.query(RepoIndex).filter(RepoIndex.id == repo_id).first()
+        assert repo is not None
+        assert repo.repo_path == str(outside)
+    finally:
+        db_session.close()
+
+
+def test_create_repo_rejects_a_file(client, mock_auth, tmp_path):
+    target = tmp_path / "a-file.txt"
+    target.write_text("x")
+    resp = client.post(
+        "/api/v1/awareness/repos",
+        json={"name": "File", "path": str(target)},
+        headers=HEADERS,
+    )
+    assert resp.status_code == 400
+
+
+def test_browse_lists_the_storage_root_by_default(client, mock_auth):
+    resp = client.get("/api/v1/awareness/repos/browse", headers=HEADERS)
+    assert resp.status_code == 200
+    assert "storage_root" in resp.json()

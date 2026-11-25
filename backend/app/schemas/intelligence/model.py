@@ -347,6 +347,12 @@ class ModelSettingsResponse(BaseModel):
     huggingface_token: str | None = None
     auto_download: bool = True
     max_concurrent_downloads: int = 2
+    # Embedding model used to index this user's documents and memories.
+    embedding_model: str | None = None
+    # Chat model used when a conversation does not name one.
+    default_model: str | None = None
+    # Model used for background work (memory extraction).
+    background_model: str | None = None
 
 
 class ModelSettingsUpdate(BaseModel):
@@ -354,6 +360,9 @@ class ModelSettingsUpdate(BaseModel):
     huggingface_token: str | None = None
     auto_download: bool | None = None
     max_concurrent_downloads: int | None = None
+    embedding_model: str | None = None
+    default_model: str | None = None
+    background_model: str | None = None
 
 
 class InferenceConfigResponse(BaseModel):

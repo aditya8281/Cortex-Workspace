@@ -6,9 +6,9 @@ export interface Agent {
   description: string | null;
   system_prompt: string;
   model_id: string;
-  tools: string[] | null;
+  /** Tool names as stored by the backend (JSON string or null). */
+  tools_json: string | null;
   is_active: boolean;
-  run_count: number;
   created_at: string;
   updated_at: string;
 }
@@ -16,11 +16,11 @@ export interface Agent {
 export interface AgentRun {
   id: number;
   agent_id: number;
-  agent_name?: string;
-  input: string;
+  user_id: number;
+  /** The backend column is `input_text`. */
+  input_text: string;
   output: string | null;
   status: "pending" | "running" | "completed" | "failed";
-  token_usage: number;
   error: string | null;
   created_at: string;
   completed_at: string | null;
@@ -30,48 +30,71 @@ export interface AgentStep {
   id: number;
   run_id: number;
   step_number: number;
-  tool_name: string | null;
-  tool_input: string | null;
-  tool_output: string | null;
-  reasoning: string | null;
+  /** The backend calls the tool/action name `action`. */
+  action: string;
+  thought: string | null;
+  action_input_json: Record<string, unknown> | null;
+  observation: string | null;
   status: string;
   created_at: string;
 }
 
-export const agentsApi = {
-  list: () => apiFetch<{ agents: Agent[] }>("/cognition/agents"),
+export interface AgentMetrics {
+  total_runs: number;
+  success_rate: number;
+  avg_duration_seconds: number | null;
+  total_steps: number;
+  avg_steps_per_run: number;
+  feedback_summary: Record<string, number>;
+}
 
-  get: (id: number) => apiFetch<Agent>(`/cognition/agents/${id}`),
+export const agentsApi = {
+  list: () => apiFetch<{ agents: Agent[] }>("/agents"),
+
+  get: (id: number) => apiFetch<Agent>(`/agents/${id}`),
 
   create: (data: { name: string; description?: string; system_prompt: string; model_id?: string; tools?: string[] }) =>
-    apiFetch<Agent>("/cognition/agents", {
+    apiFetch<Agent>("/agents", {
       method: "POST",
       body: data,
     }),
 
   update: (id: number, data: Partial<{ name: string; description: string; system_prompt: string; model_id: string; is_active: boolean; tools: string[] }>) =>
-    apiFetch<Agent>(`/cognition/agents/${id}`, {
+    apiFetch<Agent>(`/agents/${id}`, {
       method: "PUT",
       body: data,
     }),
 
   delete: (id: number) =>
-    apiFetch<{ status: string }>(`/cognition/agents/${id}`, { method: "DELETE" }),
+    apiFetch<{ status: string }>(`/agents/${id}`, { method: "DELETE" }),
 
   listRuns: (agentId?: number, status?: string, limit = 20) => {
     const params = new URLSearchParams();
     if (agentId) params.set("agent_id", String(agentId));
     if (status) params.set("status", status);
     params.set("limit", String(limit));
-    return apiFetch<{ runs: AgentRun[] }>(`/cognition/agents/runs?${params}`);
+    return apiFetch<{ runs: AgentRun[] }>(`/agents/runs?${params}`);
   },
 
   getRun: (runId: number) =>
-    apiFetch<{ run: AgentRun; steps: AgentStep[] }>(`/cognition/agents/runs/${runId}`),
+    apiFetch<{ run: AgentRun; steps: AgentStep[] }>(`/agents/runs/${runId}`),
 
   startRun: (agentId: number, input: string) =>
-    apiFetch<{ status: string; run_id: number }>("/cognition/agents/runs", {
+    apiFetch<{ status: string; run_id: number }>("/agents/runs", {
       method: "POST",
       body: { agent_id: agentId, input },
     }),
+
+  metrics: () => apiFetch<AgentMetrics>("/agents/metrics"),
+
+  addFeedback: (runId: number, rating: number, comment?: string) =>
+    apiFetch<{ status: string; feedback: { id: number; rating: number; comment: string | null } }>(
+      `/agents/runs/${runId}/feedback`,
+      { method: "POST", body: { rating, comment: comment ?? null } },
+    ),
+
+  listFeedback: (runId: number) =>
+    apiFetch<{ feedback: Array<{ id: number; rating: number; comment: string | null; created_at: string }> }>(
+      `/agents/runs/${runId}/feedback`,
+    ),
 };

@@ -41,6 +41,7 @@ from backend.app.models.intelligence.model_catalog import (
 from backend.app.models.interaction.conversation import Conversation, ConversationMessage
 from backend.app.models.interaction.notification import Notification
 from backend.app.models.interaction.user import User
+from backend.app.models.memory.conversation_summary import ConversationSummary
 from backend.app.models.memory.document import Document, DocumentChunk, DocumentType
 from backend.app.models.memory.episodic import EpisodicMemory
 from backend.app.models.memory.graph import GraphEdge, GraphNode
@@ -49,6 +50,7 @@ from backend.app.models.memory.memory_graph import MemoryEdge, MemoryNode
 from backend.app.models.memory.path_index import PathIndex
 from backend.app.models.memory.semantic import SemanticMemory
 from backend.app.models.memory.storage_registry import StorageRegistry
+from backend.app.models.memory.user_preference import UserPreference
 from backend.app.models.memory.working import WorkingMemory
 
 # Privacy domain
@@ -66,6 +68,7 @@ from backend.app.models.system.observability import (  # noqa: F401
 
 __all__ = [
     # Memory
+    "ConversationSummary",
     "Document",
     "DocumentChunk",
     "DocumentType",
@@ -78,6 +81,7 @@ __all__ = [
     "PathIndex",
     "SemanticMemory",
     "StorageRegistry",
+    "UserPreference",
     "WorkingMemory",
     # Awareness
     "AttentionTracker",

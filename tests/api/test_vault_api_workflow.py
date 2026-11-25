@@ -196,9 +196,8 @@ def test_create_folder_locked(mock_svc, client, mock_auth):
 @patch("backend.app.api.v1.privacy.vault.vault_service")
 def test_search_files(mock_svc, client, unlocked_user):
     mock_svc._require_unlocked.return_value = None
-    mock_svc.search_vault_files.return_value = {
-        "results": [{"name": "doc.txt", "path": "doc.txt", "is_dir": False, "score": 0.95}]
-    }
+    # The service returns a bare list of matches.
+    mock_svc.search_vault_files.return_value = [{"name": "doc.txt", "path": "doc.txt", "is_dir": False, "score": 0.95}]
     resp = client.post(
         "/api/v1/privacy/vault/search",
         json={"query": "doc"},
@@ -211,7 +210,7 @@ def test_search_files(mock_svc, client, unlocked_user):
 @patch("backend.app.api.v1.privacy.vault.vault_service")
 def test_search_files_empty(mock_svc, client, unlocked_user):
     mock_svc._require_unlocked.return_value = None
-    mock_svc.search_vault_files.return_value = {"results": []}
+    mock_svc.search_vault_files.return_value = []
     resp = client.post(
         "/api/v1/privacy/vault/search",
         json={"query": "nonexistent"},

@@ -1,0 +1,57 @@
+[
+ {
+  "method": "GET",
+  "path": "/api/v1/agents/runs/{run_id}/status",
+  "summary": "Get Run Status Endpoint"
+ },
+ {
+  "method": "POST",
+  "path": "/api/v1/agents/runs/{run_id}/stream",
+  "summary": "Stream Run Events"
+ },
+ {
+  "method": "GET",
+  "path": "/api/v1/agents/runs/{run_id}/steps",
+  "summary": "Get Run Steps"
+ },
+ {
+  "method": "GET",
+  "path": "/api/v1/conversations/{conversation_id}/stream",
+  "summary": "Stream Conversation"
+ },
+ {
+  "method": "GET",
+  "path": "/api/v1/me/profile/photo",
+  "summary": "Get My Profile Photo"
+ },
+ {
+  "method": "GET",
+  "path": "/api/v1/me/profile/photo/{user_id}",
+  "summary": "Get Profile Photo"
+ },
+ {
+  "method": "GET",
+  "path": "/api/v1/users/{user_id}",
+  "summary": "Read User"
+ },
+ {
+  "method": "PUT",
+  "path": "/api/v1/users/{user_id}",
+  "summary": "Update User Endpoint"
+ },
+ {
+  "method": "DELETE",
+  "path": "/api/v1/users/{user_id}",
+  "summary": "Delete User Endpoint"
+ },
+ {
+  "method": "POST",
+  "path": "/api/v1/users/{user_id}/promote",
+  "summary": "Promote User Endpoint"
+ },
+ {
+  "method": "POST",
+  "path": "/api/v1/users/{user_id}/demote",
+  "summary": "Demote User Endpoint"
+ }
+]

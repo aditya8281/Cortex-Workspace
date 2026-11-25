@@ -5,7 +5,7 @@ import { useAuth } from "@/shared/auth/AuthProvider";
 import { useRouter } from "next/navigation";
 import { VaultIcon, SearchIcon, ImageFileIcon, DocFileIcon, CodeFileIcon, FolderIcon } from "@/shared/ui/icons";
 import { cn } from "@/shared/lib/utils";
-import { getCsrfToken } from "@/shared/api/client";
+import { apiFetch, getCsrfToken } from "@/shared/api/client";
 import gsap from "gsap";
 import { Draggable as DraggablePlugin } from "gsap/Draggable";
 import { Flip } from "gsap/Flip";
@@ -291,12 +291,14 @@ function UploadModal({ open, onClose, onUploaded }: { open: boolean; onClose: ()
   const [file, setFile] = useState<File | null>(null);
   const [uploading, setUploading] = useState(false);
   const [result, setResult] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
   const API_BASE = "";
 
   const handleUpload = useCallback(async () => {
     if (!file) return;
     setUploading(true);
     setResult(null);
+    setFailed(false);
     try {
       const formData = new FormData();
       formData.append("file", file);
@@ -306,12 +308,17 @@ function UploadModal({ open, onClose, onUploaded }: { open: boolean; onClose: ()
         credentials: "include",
         body: formData,
       });
-      if (!res.ok) throw new Error(`Upload failed (${res.status})`);
+      if (!res.ok) {
+        const detail = await res.json().catch(() => null);
+        throw new Error(detail?.detail ?? `Upload failed (${res.status})`);
+      }
       const data: VaultUploadResponse = await res.json();
-      setResult(`Uploaded ${data.name} (${formatSize(data.size)})`);
+      setResult(`Uploaded ${data.name} (${formatSize(data.size)}) — encrypted`);
+      setFile(null);
       onUploaded();
     } catch (err) {
       setResult(err instanceof Error ? err.message : "Upload failed");
+      setFailed(true);
     } finally {
       setUploading(false);
     }
@@ -358,7 +365,7 @@ function UploadModal({ open, onClose, onUploaded }: { open: boolean; onClose: ()
         </label>
 
         {result && (
-          <p className={cn("text-xs mb-3", result.includes("failed") ? "text-danger" : "text-success")}>
+          <p className={cn("text-xs mb-3", failed ? "text-danger" : "text-success")}>
             {result}
           </p>
         )}
@@ -414,11 +421,8 @@ export default function VaultPage() {
     if (authLoading || !user) return;
     (async () => {
       try {
-        const res = await fetch(`${API_BASE}/api/v1/privacy/vault/status`, { credentials: "include" });
-        if (res.ok) {
-          const data: VaultStatus = await res.json();
-          setLocked(data.locked);
-        }
+        const data = await apiFetch<VaultStatus>("/privacy/vault/status");
+        setLocked(data.locked);
       } catch { /* ignore */ }
     })();
   }, [user, authLoading]);
@@ -427,9 +431,7 @@ export default function VaultPage() {
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch(`${API_BASE}/api/v1/privacy/vault/files?folder=/&recursive=true`, { credentials: "include" });
-      if (!res.ok) throw new Error(`Failed to load files (${res.status})`);
-      const data: VaultFileInfo[] = await res.json();
+      const data = await apiFetch<VaultFileInfo[]>("/privacy/vault/files?folder=/&recursive=true");
       setFiles(data);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load files");
@@ -733,8 +735,13 @@ export default function VaultPage() {
         )}
       </div>
 
-      {/* Upload modal */}
-      <UploadModal open={uploadOpen} onClose={() => setUploadOpen(false)} onUploaded={() => { fetchFiles(); setUploadOpen(false); }} />
+      {/* Upload modal — stays open after a successful upload so the
+          confirmation is actually seen */}
+      <UploadModal
+        open={uploadOpen}
+        onClose={() => setUploadOpen(false)}
+        onUploaded={() => fetchFiles()}
+      />
     </div>
   );
 }

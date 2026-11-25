@@ -27,11 +27,13 @@ from backend.app.models.execution.workflow import Workflow  # noqa: F401
 from backend.app.models.intelligence.embedding_cache import EmbeddingCache  # noqa: F401
 from backend.app.models.intelligence.model_catalog import ModelCatalog, ModelVariant  # noqa: F401
 from backend.app.models.interaction.user import User  # noqa: F401
+from backend.app.models.memory.conversation_summary import ConversationSummary  # noqa: F401
 from backend.app.models.memory.document import Document, DocumentChunk  # noqa: F401
 from backend.app.models.memory.episodic import EpisodicMemory  # noqa: F401
 from backend.app.models.memory.memory_graph import MemoryEdge, MemoryNode  # noqa: F401
 from backend.app.models.memory.semantic import SemanticMemory  # noqa: F401
 from backend.app.models.memory.storage_registry import StorageRegistry  # noqa: F401
+from backend.app.models.memory.user_preference import UserPreference  # noqa: F401
 from backend.app.models.memory.working import WorkingMemory  # noqa: F401
 from backend.app.models.privacy.access_policy import AccessPolicy  # noqa: F401
 from backend.app.models.privacy.audit_log import AuditLog  # noqa: F401
@@ -110,6 +112,34 @@ def mock_auth():
     app.dependency_overrides.pop(get_current_user, None)
 
 
+@pytest.fixture()
+def mock_auth2():
+    """Provide a second mock authenticated user for cross-user tests."""
+    mock_user = MagicMock(spec=User)
+    mock_user.id = 2
+    mock_user.username = "test_user2"
+    mock_user.full_name = "Test User 2"
+    mock_user.role = "user"
+    mock_user.nickname = "testnick2"
+    mock_user.bio = None
+    mock_user.description = None
+    mock_user.profile_photo = None
+    mock_user.handles_json = {}
+    mock_user.preferences_json = {}
+    mock_user.vault_locked = True
+    mock_user.github_username = None
+    mock_user.created_at = None
+    mock_user.updated_at = None
+    mock_user.deleted_at = None
+
+    def _override_current_user():
+        return mock_user
+
+    app.dependency_overrides[get_current_user] = _override_current_user
+    yield mock_user
+    app.dependency_overrides.pop(get_current_user, None)
+
+
 @pytest.fixture(name="client")
 def fixture_client():
     """Function-scoped TestClient — each test gets a fresh client."""
@@ -136,7 +166,7 @@ def fixture_client():
     for p in patches:
         p.start()
 
-    with TestClient(app) as c:
+    with TestClient(app, headers={"Authorization": "Bearer test-token"}) as c:
         yield c
 
     for p in patches:
@@ -218,12 +248,16 @@ _TEST_ARTIFACT_PATTERNS = (
 )
 
 _TEST_ARTIFACT_PREFIXES = (
-    "CortexStorage",
     "cortex_rt_",
     "cortex_at_",
     "cortex_test_",
     "cortex_vt_",
 )
+
+# `~/CortexStorage` is the real storage root of every CORTEX account — the
+# directory must never be removed wholesale. Only the subdirectories the tests
+# create themselves are cleaned up.
+_TEST_STORAGE_PREFIXES = ("smoke_",)
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -244,5 +278,12 @@ def _cleanup_test_artifacts(request):
                 if entry.name.startswith(prefix) and entry.is_dir():
                     shutil.rmtree(entry, ignore_errors=True)
                     break
+
+        # Remove only the test-created folders inside the shared storage root
+        storage_root = home / "CortexStorage"
+        if storage_root.is_dir():
+            for entry in storage_root.iterdir():
+                if entry.is_dir() and entry.name.startswith(_TEST_STORAGE_PREFIXES):
+                    shutil.rmtree(entry, ignore_errors=True)
 
     request.addfinalizer(cleanup)

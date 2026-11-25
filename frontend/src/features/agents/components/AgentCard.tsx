@@ -61,9 +61,9 @@ export function AgentCard({ agent, onRun, onClick }: AgentCardProps) {
         </div>
       </div>
       <div className="mt-3 flex items-center gap-4 text-xs text-text-muted">
-        <span>{agent.run_count} runs</span>
-        {agent.tools && agent.tools.length > 0 && (
-          <span>{agent.tools.length} tools</span>
+        <span>{agent.model_id}</span>
+        {agent.tools_json && (
+          <span>{agent.tools_json.split(",").filter(Boolean).length} tools</span>
         )}
       </div>
     </Card>

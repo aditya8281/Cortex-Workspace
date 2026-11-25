@@ -1,8 +1,13 @@
 export interface User {
-  id: string;
+  id: string | number;
   username: string;
-  email: string;
-  created_at: string;
+  full_name?: string;
+  nickname?: string;
+  role?: string;
+  email?: string;
+  /** Absolute path of this user's private storage root. */
+  storage_root?: string;
+  created_at?: string;
 }
 
 export interface ApiResponse<T> {

@@ -1,24 +1,18 @@
 from __future__ import annotations
 
+import builtins
 import logging
+from copy import copy
 from typing import TYPE_CHECKING
 
-from sqlalchemy import func
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Query, Session
 
 if TYPE_CHECKING:
     from backend.app.services.storage.user_workspace import UserWorkspace
 
-from backend.app.services.memory.long_term import LongTermMemoryService
-
 logger = logging.getLogger(__name__)
 
-import builtins
-
 from backend.app.models.interaction.conversation import Conversation, ConversationMessage
-
-# Approximate tokens per character (English text ~4 chars per token)
-CHARS_PER_TOKEN = 4
 
 # Context window: max tokens to keep in history.
 # LLM_CONTEXT_SIZE defaults to 8192. With system prompt (~2-3k),
@@ -32,6 +26,24 @@ def estimate_tokens(text: str) -> int:
     from backend.app.agents.token_counter import count_tokens
 
     return count_tokens(text)
+
+
+def _truncate_to_token_budget(text: str, max_tokens: int) -> str:
+    """Return the longest prefix fitting an exact token allowance."""
+    if max_tokens <= 0 or not text:
+        return ""
+    if estimate_tokens(text) <= max_tokens:
+        return text
+
+    low = 0
+    high = len(text)
+    while low < high:
+        middle = (low + high + 1) // 2
+        if estimate_tokens(text[:middle]) <= max_tokens:
+            low = middle
+        else:
+            high = middle - 1
+    return text[:low].rstrip()
 
 
 class ConversationService:
@@ -130,31 +142,78 @@ class ConversationService:
 
         return msg
 
-    def get_messages(self, conversation_id: int, limit: int = 50) -> builtins.list[ConversationMessage]:
-        return (
+    def _message_query(
+        self,
+        conversation_id: int,
+        user_id: int | None = None,
+    ) -> Query[ConversationMessage]:
+        """Build a conversation message query with optional owner scoping."""
+        query = (
             self._db.query(ConversationMessage)
+            .join(Conversation, Conversation.id == ConversationMessage.conversation_id)
             .filter(ConversationMessage.conversation_id == conversation_id)
-            .order_by(ConversationMessage.created_at)
-            .limit(limit)
-            .all()
         )
+        if user_id is not None:
+            query = query.filter(Conversation.user_id == user_id)
+        return query
+
+    def get_messages(
+        self,
+        conversation_id: int,
+        limit: int = 50,
+        *,
+        user_id: int | None = None,
+    ) -> builtins.list[ConversationMessage]:
+        """Return newest N messages in chronological order, scoped to one user."""
+        if limit <= 0:
+            return []
+        messages = (
+            self._message_query(conversation_id, user_id).order_by(ConversationMessage.id.desc()).limit(limit).all()
+        )
+        messages.reverse()
+        return messages
 
     def get_context_messages(
-        self, conversation_id: int, max_tokens: int = MAX_CONTEXT_TOKENS
+        self,
+        conversation_id: int,
+        max_tokens: int = MAX_CONTEXT_TOKENS,
+        *,
+        user_id: int | None = None,
     ) -> builtins.list[ConversationMessage]:
-        """Get messages that fit within the token budget, keeping most recent."""
-        all_msgs: list[ConversationMessage] = self.get_messages(conversation_id, limit=500)
-        if not all_msgs:
+        """Return newest user-owned messages fitting token budget, then restore chronology."""
+        if max_tokens <= 0:
             return []
 
+        batch_size = 100
+        cursor_id: int | None = None
         total = 0
         kept: list[ConversationMessage] = []
-        for msg in reversed(all_msgs):
-            msg_tokens = msg.tokens or estimate_tokens(msg.content)
-            if total + msg_tokens > max_tokens:
+        while total < max_tokens:
+            query = self._message_query(conversation_id, user_id)
+            if cursor_id is not None:
+                query = query.filter(ConversationMessage.id < cursor_id)
+            rows = query.order_by(ConversationMessage.id.desc()).limit(batch_size).all()
+            if not rows:
                 break
-            kept.append(msg)
-            total += msg_tokens
+
+            for message in rows:
+                cursor_id = message.id
+                actual_tokens = estimate_tokens(message.content)
+                message_tokens = max(message.tokens or 0, actual_tokens)
+                if total + message_tokens > max_tokens:
+                    if kept:
+                        return list(reversed(kept))
+                    trimmed = copy(message)
+                    trimmed.content = _truncate_to_token_budget(message.content, max_tokens)
+                    trimmed.tokens = estimate_tokens(trimmed.content)
+                    kept.append(trimmed)
+                    total = trimmed.tokens
+                    break
+                kept.append(message)
+                total += message_tokens
+            if total >= max_tokens:
+                break
+
         kept.reverse()
         return kept
 
@@ -183,358 +242,6 @@ class ConversationService:
                 self._ws.conversations.update_index(conversation_id, title=title)
             except Exception as exc:
                 logger.warning("Filesystem title update failed for conv %d: %s", conversation_id, exc)
-
-    async def extract_insights(
-        self, conversation_id: int, user_id: int, model: str | None = None
-    ) -> builtins.list[dict]:
-        """Extract long-term memories about the user from this conversation.
-
-        Two extraction paths:
-        1. LLM-based: rich, nuanced extraction via the configurable prompt.
-        2. Heuristic fallback: simple pattern matching when LLM fails.
-
-        At least ONE path should succeed. Cortex never forgets.
-        """
-        from backend.app.services.memory.long_term import LongTermMemoryService
-
-        messages = self.get_messages(conversation_id, limit=50)
-        if len(messages) < 2:
-            return []
-
-        ltm_svc = LongTermMemoryService(self._db, workspace=self._ws)
-        existing = ltm_svc.search(user_id, min_confidence=0.0, limit=200)
-
-        # ── Path 1: LLM-based extraction (rich, nuanced) ─────────────────
-        stored: builtins.list[dict] = []
-        try:
-            stored = await self._extract_via_llm(messages, existing, ltm_svc, user_id, conversation_id, model)
-            if stored:
-                logger.info(
-                    "LLM extraction: %d memories for user %d (conv %d)",
-                    len(stored),
-                    user_id,
-                    conversation_id,
-                )
-                return stored
-        except Exception as e:
-            logger.warning("LLM extraction failed for conv %d: %s", conversation_id, e)
-
-        # ── Path 2: Heuristic fallback (always works, no LLM needed) ────
-        try:
-            stored = self._extract_via_heuristics(messages, existing, ltm_svc, user_id, conversation_id)
-            if stored:
-                logger.info(
-                    "Heuristic extraction: %d memories for user %d (conv %d)",
-                    len(stored),
-                    user_id,
-                    conversation_id,
-                )
-        except Exception as e:
-            logger.warning("Heuristic extraction failed for conv %d: %s", conversation_id, e)
-
-        return stored
-
-    async def _extract_via_llm(
-        self,
-        messages: builtins.list,  # noqa: UP037
-        existing: builtins.list,  # noqa: UP037
-        ltm_svc: LongTermMemoryService,
-        user_id: int,
-        conversation_id: int,
-        model: str | None = None,
-    ) -> builtins.list[dict]:
-        """LLM-based memory extraction — the rich path."""
-        import json
-        import re
-
-        from backend.app.core.config import settings
-        from backend.app.services.intelligence.llm.manager import llm_manager
-        from backend.app.services.intelligence.llm.provider import LLMMessage
-
-        existing_summary = (
-            "\n".join(f"- [{m.category}] {m.title}: {m.content}" for m in existing)
-            if existing
-            else "(no existing memories)"
-        )
-
-        conversation_text = "\n".join(
-            f"{m.role}: {m.content}"
-            for m in messages  # type: ignore[attr-defined]
-        )
-
-        extraction_prompt = (
-            settings.CORTEX_EXTRACTION_PROMPT.replace("{name}", settings.CORTEX_NAME)
-            .replace("{existing_memories}", existing_summary)
-            .replace("{conversation}", conversation_text)
-        )
-
-        llm_messages = [
-            LLMMessage(
-                role="system",
-                content=(
-                    "You are a memory extraction system. Output ONLY a valid JSON array. "
-                    "No markdown, no explanation, no code fences. Just the raw JSON array."
-                ),
-            ),
-            LLMMessage(role="user", content=extraction_prompt),
-        ]
-        result = await llm_manager.chat(llm_messages, model=model, max_tokens=1500, temperature=0.3)
-
-        raw = result.content.strip()
-        raw = re.sub(r"^```(?:json)?\s*", "", raw)
-        raw = re.sub(r"\s*```$", "", raw)
-        json_match = re.search(r"\[.*\]", raw, re.DOTALL)
-        if not json_match:
-            return []
-        insights = json.loads(json_match.group())
-
-        # Build a set of significant words from user messages only
-        # for cross-reference validation
-        user_text = "\n".join(
-            m.content
-            for m in messages
-            if getattr(m, "role", None) == "user"  # type: ignore[attr-defined]
-        ).lower()
-        # Extract meaningful words (4+ chars) from user text
-        user_words = set(re.findall(r"\b[a-z]{4,}\b", user_text))
-
-        stored = []
-        for insight in insights:
-            if not isinstance(insight, dict):
-                continue
-            category = insight.get("category", "fact")
-            valid_cats = ("preference", "pattern", "correction", "fact", "context", "personality")
-            if category not in valid_cats:
-                category = "fact"
-            title = str(insight.get("title", ""))[:50]
-            content = str(insight.get("content", ""))[:200]
-            if not title or not content:
-                continue
-
-            # Cross-reference validation: at least 2 significant words from
-            # the extracted memory must appear in the actual user messages.
-            # This prevents the LLM from storing fabricated memories.
-            memory_words = set(re.findall(r"\b[a-z]{4,}\b", (title + " " + content).lower()))
-            overlap = memory_words & user_words
-            if len(overlap) < 2:
-                logger.debug(
-                    "Dropping ungrounded memory '%s' (only %d words match user text)",
-                    title,
-                    len(overlap),
-                )
-                continue
-
-            existing_match = next((m for m in existing if m.title.lower() == title.lower()), None)
-            if existing_match:
-                existing_match.content = content
-                existing_match.confidence = min(1.0, existing_match.confidence + 0.15)
-                existing_match.access_count += 1
-                existing_match.updated_at = func.now()
-                stored.append({"id": existing_match.id, "category": category, "title": title, "updated": True})
-            else:
-                memory = ltm_svc.create(
-                    user_id=user_id,
-                    category=category,
-                    title=title,
-                    content=content,
-                    source="conversation",
-                    source_id=conversation_id,
-                )
-                stored.append({"id": memory.id, "category": category, "title": title})
-        self._db.commit()
-        return stored
-
-    @staticmethod
-    def _extract_via_heuristics(
-        messages: builtins.list,  # noqa: UP037
-        existing: builtins.list,  # noqa: UP037
-        ltm_svc: LongTermMemoryService,
-        user_id: int,
-        conversation_id: int,
-    ) -> builtins.list[dict]:
-        """Heuristic memory extraction — works without an LLM.
-
-        Extracts facts about the user by scanning the conversation for:
-        - Self-identification ("I'm a...", "my name is...", "I work as...")
-        - Preferences ("I prefer...", "I like...", "I hate...")
-        - Corrections ("actually...", "no, I meant...", "that's wrong")
-        - Opinions ("X is better than Y", "I think...", "honestly...")
-        - Emotional signals ("frustrated", "excited", "stuck on", "love this")
-
-        Always stores conversation summary for context.
-        """
-        import re
-
-        user_messages = [m for m in messages if getattr(m, "role", None) == "user"]  # type: ignore[attr-defined]
-        if not user_messages:
-            return []
-
-        full_text = "\n".join(m.content for m in user_messages)  # type: ignore[attr-defined]
-
-        # Don't re-extract if we already have a summary for this conversation
-        already_has_summary = any(m.source == "conversation" and m.source_id == conversation_id for m in existing)
-
-        stored: builtins.list[dict] = []
-        existing_titles = {m.title.lower() for m in existing}
-
-        def _store(category: str, title: str, content: str) -> None:
-            title = title[:50]
-            content = content[:200]
-            if not title or not content or title.lower() in existing_titles:
-                return
-            existing_titles.add(title.lower())
-            memory = ltm_svc.create(
-                user_id=user_id,
-                category=category,
-                title=title,
-                content=content,
-                source="conversation",
-                source_id=conversation_id,
-            )
-            stored.append({"id": memory.id, "category": category, "title": title})
-
-        # ── Self-identification ──────────────────────────────────────
-        id_patterns = [
-            r"(?:I'm|I am|my name is|call me) ([^.!?\n]{2,40})",
-            r"(?:I work (?:as|at|on)|I'm a) ([^.!?\n]{2,60})",
-            r"(?:I (?:do|make|build|write|design|code)) ([^.!?\n]{2,60})",
-        ]
-        for pattern in id_patterns:
-            match = re.search(pattern, full_text, re.IGNORECASE)
-            if match:
-                _store("fact", f"self-identifies: {match.group(1)[:40]}", f'The user said: "{match.group(0).strip()}"')
-
-        # ── Preferences ──────────────────────────────────────────────
-        pref_patterns = [
-            r"(?:I (?:prefer|like|love|enjoy|always use)) ([^.!?\n]{3,80})",
-            r"(?:I (?:hate|despise|can't stand|dislike|never use)) ([^.!?\n]{3,80})",
-            r"(?:I always|I never|I usually|I typically) ([^.!?\n]{3,80})",
-        ]
-        for pattern in pref_patterns:
-            match = re.search(pattern, full_text, re.IGNORECASE)
-            if match:
-                verb = match.group(0).split()[1] if len(match.group(0).split()) > 1 else "prefers"
-                _store("preference", f"{verb}: {match.group(1)[:40]}", f'The user said: "{match.group(0).strip()}"')
-
-        # ── Corrections ──────────────────────────────────────────────
-        correction_patterns = [
-            r"(?:actually|no[,.]?(?: I meant| that's wrong)|that's not right|wrong|incorrect)[,.]?\s*([^.!?\n]{5,120})",
-            r"(?:I didn't (?:mean|say)|what I (?:meant|said|was trying)) [^.!?\n]{5,120}",
-        ]
-        for pattern in correction_patterns:
-            match = re.search(pattern, full_text, re.IGNORECASE)
-            if match:
-                _store(
-                    "correction", f"corrected: {match.group(0)[:45]}", f'The user corrected: "{match.group(0).strip()}"'
-                )
-
-        # ── Opinions / strong takes ──────────────────────────────────
-        opinion_patterns = [
-            r"(?:honestly|tbh|imo|in my opinion|I think) (?:that )?([^.!?\n]{5,120})",
-            r"(?:X is|Y is) (?:better|worse|faster|slower|easier|harder) than ([^.!?\n]{5,80})",
-        ]
-        for pattern in opinion_patterns:
-            match = re.search(pattern, full_text, re.IGNORECASE)
-            if match:
-                _store(
-                    "personality", f"opinion: {match.group(0)[:45]}", f'The user expressed: "{match.group(0).strip()}"'
-                )
-
-        # ── Emotional signals ────────────────────────────────────────
-        emotion_map = {
-            "frustrated": "pattern",
-            "excited": "personality",
-            "stuck": "context",
-            "love this": "personality",
-            "hate this": "personality",
-            "confused": "context",
-            "annoyed": "personality",
-            "impressed": "personality",
-            "pissed off": "personality",
-            "livid": "personality",
-            "this is great": "personality",
-            "this is garbage": "personality",
-            "you're wrong": "correction",
-            "that's wrong": "correction",
-            "bullshit": "personality",
-            "no way": "personality",
-        }
-        for keyword, category in emotion_map.items():
-            if keyword in full_text.lower():
-                for sentence in re.split(r"[.!?]", full_text):
-                    if keyword in sentence.lower():
-                        _store(
-                            category, f"felt {keyword}", f'The user expressed feeling {keyword}: "{sentence.strip()}"'
-                        )
-                        break
-
-        # ── Conflict / fight detection ─────────────────────────────
-        fight_patterns = [
-            (r"(?:you(?:'re| are) (?:wrong|stupid|dumb|full of shit|bullshit|an idiot))", "fight with Cortex"),
-            (r"(?:that(?:'s| is) (?:bullshit|stupid|wrong|garbage|trash|nonsense))", "disagreement"),
-            (r"(?:I (?:disagree|don't agree|call bullshit))", "disagreement"),
-            (r"(?:you (?:don't understand|aren't listening|don't get it))", "frustrated with Cortex"),
-            (r"(?:this (?:sucks|is terrible|is awful|is garbage|is broken))", "frustrated with tool"),
-            (r"(?:I (?:give up|can't deal|am done))", "gave up on something"),
-            (r"(?:sorry|my bad|I was wrong|I apologize)", "apologized"),
-            (r"(?:never mind|forget it|whatever|fine)", "dismissed"),
-        ]
-        for pattern, label in fight_patterns:
-            match = re.search(pattern, full_text, re.IGNORECASE)
-            if match:
-                # Find the sentence for context
-                context_sentence = ""
-                for sentence in re.split(r"[.!?]", full_text):
-                    if match.group(0).lower() in sentence.lower():
-                        context_sentence = sentence.strip()[:150]
-                        break
-                _store(
-                    "correction",
-                    f"{label}: {match.group(0)[:40]}",
-                    f'The user said: "{context_sentence or match.group(0)}"',
-                )
-
-        # ── Conversation emotional arc ─────────────────────────────
-        # Detect the overall emotional trajectory of the conversation
-        all_text_lower = full_text.lower()
-        positive_words = sum(
-            1
-            for w in ["great", "awesome", "love", "nice", "perfect", "thanks", "exactly", "yes"]
-            if w in all_text_lower
-        )
-        negative_words = sum(
-            1
-            for w in ["hate", "wrong", "stupid", "broken", "bug", "frustrat", "annoy", "suck", "shit", "damn"]
-            if w in all_text_lower
-        )
-        total = positive_words + negative_words
-        if total >= 2:
-            if negative_words > positive_words * 1.5:
-                _store(
-                    "context",
-                    f"tense conversation (neg:{negative_words} pos:{positive_words})",
-                    f"Conversation had {negative_words} negative signals vs {positive_words} positive. User was likely frustrated.",
-                )
-            elif positive_words > negative_words * 1.5:
-                _store(
-                    "personality",
-                    f"positive conversation (pos:{positive_words} neg:{negative_words})",
-                    f"Conversation had {positive_words} positive signals vs {negative_words} negative. User was likely in a good mood.",
-                )
-
-        # ── Conversation summary (always stored) ─────────────────────
-        if not already_has_summary and len(user_messages) >= 2:
-            summary_text = " ".join(m.content[:200] for m in user_messages[:5])  # type: ignore[attr-defined]
-            _store(
-                "context",
-                f"conversation about: {summary_text[:45]}",
-                f"Conversation had {len(user_messages)} user messages. Topics: {summary_text[:195]}",
-            )
-
-        if stored:
-            ltm_svc.db.commit()
-
-        return stored
 
     async def generate_title(self, content: str, model: str | None = None) -> str:
         try:

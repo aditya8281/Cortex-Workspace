@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from typing import Any
 
@@ -38,6 +39,11 @@ from backend.app.services.intelligence.model_search import ModelSearchService
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
+
+# A catalog refresh scrapes the model library (hundreds of network calls).
+# Only one may run at a time — repeated refreshes used to pile up and slow
+# the whole backend down.
+_refresh_lock = asyncio.Lock()
 
 
 @router.get("/models", response_model=ModelListResponse)
@@ -171,9 +177,18 @@ async def refresh_catalog(
             logger.info("Catalog refresh complete: %d models", len(models))
         except Exception as e:
             logger.error("Catalog refresh failed: %s", e)
+        finally:
+            _refresh_lock.release()
 
-    import asyncio
+    if _refresh_lock.locked():
+        return {
+            "status": "refreshing",
+            "message": "A catalog refresh is already running.",
+            "total_models": None,
+            "source_status": None,
+        }
 
+    await _refresh_lock.acquire()
     asyncio.create_task(_do_refresh())
 
     return {

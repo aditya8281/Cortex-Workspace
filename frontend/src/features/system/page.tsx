@@ -19,6 +19,7 @@ export default function SystemPage() {
 
   const [llm, setLlm] = useState<LLMHealth | null>(null);
   const [restLogs, setRestLogs] = useState<SystemLog[]>([]);
+  const [probes, setProbes] = useState<{ alive: boolean; ready: boolean } | null>(null);
 
   useEffect(() => {
     if (!loading && !user) router.push("/auth");
@@ -48,10 +49,41 @@ export default function SystemPage() {
   useEffect(() => {
     loadLLM();
     loadLogs();
-    const llmInterval = setInterval(loadLLM, 30000);
-    const logsInterval = setInterval(loadLogs, 5000);
+    // Poll only while the tab is visible — a hidden tab has nothing to show
+    // and the requests only add load.
+    const llmInterval = setInterval(() => {
+      if (!document.hidden) loadLLM();
+    }, 30000);
+    const logsInterval = setInterval(() => {
+      if (!document.hidden) loadLogs();
+    }, 5000);
     return () => { clearInterval(llmInterval); clearInterval(logsInterval); };
   }, [loadLLM, loadLogs]);
+
+  // Liveness / readiness probes
+  const loadProbes = useCallback(async () => {
+    try {
+      const alive = await systemApi.getLiveness();
+      let ready = false;
+      try {
+        const r = await systemApi.getReadiness();
+        ready = r.status === "ready";
+      } catch {
+        ready = false;
+      }
+      setProbes({ alive: alive.status === "alive", ready });
+    } catch {
+      setProbes({ alive: false, ready: false });
+    }
+  }, []);
+
+  useEffect(() => {
+    loadProbes();
+    const t = setInterval(() => {
+      if (!document.hidden) loadProbes();
+    }, 15000);
+    return () => clearInterval(t);
+  }, [loadProbes]);
 
   if (loading || !user) return (
       <div className="space-y-6">
@@ -109,6 +141,35 @@ export default function SystemPage() {
               </p>
             </div>
           </div>
+        </div>
+
+        {/* Service probes */}
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          {[
+            {
+              label: "Liveness",
+              ok: probes?.alive ?? false,
+              hint: probes?.alive ? "process is up" : "no answer from the backend",
+            },
+            {
+              label: "Readiness",
+              ok: probes?.ready ?? false,
+              hint: probes?.ready ? "database reachable" : "database not reachable",
+            },
+          ].map((probe) => (
+            <div
+              key={probe.label}
+              className="flex items-center justify-between rounded-xl border border-border-subtle p-4"
+            >
+              <div className="flex items-center gap-3">
+                <StatusDot color={probe.ok ? "success" : "danger"} pulse={probe.ok} />
+                <div>
+                  <p className="text-sm font-medium text-text-primary">{probe.label}</p>
+                  <p className="text-xs text-text-muted">{probe.hint}</p>
+                </div>
+              </div>
+            </div>
+          ))}
         </div>
 
         {/* Metrics — live from shared MetricsProvider (2/sec) */}

@@ -73,7 +73,7 @@ class EmbeddingService:
         )
         logger.warning("Using mock embeddings (no real backend available)")
 
-    def embed(self, text: str) -> list[float]:
+    def embed(self, text: str, model: str | None = None) -> list[float]:
         self._load_model()
         if self._backend == "onnx" and self._model:
             try:
@@ -85,13 +85,30 @@ class EmbeddingService:
                 return self._mock_embed(text)
         if self._backend == "ollama":
             try:
-                return self._run_async(self._embed_via_ollama([text]))[0]
+                return self._run_async(self._embed_via_ollama([text], model=model))[0]
             except Exception as e:
                 logger.warning("Ollama embedding failed: %s, falling back to mock", e)
                 return self._mock_embed(text)
         return self._mock_embed(text)
 
-    def embed_batch(self, texts: list[str]) -> list[list[float]]:
+    def embed_strict(self, text: str, model: str | None = None) -> list[float]:
+        """Embed using a real backend; never fall back to deterministic mock vectors."""
+        self._load_model()
+        if self._backend == "onnx" and self._model:
+            try:
+                inputs = self._tokenize(text)
+                result = self._model.run(None, inputs)
+                return result[0][0].tolist()
+            except Exception as exc:
+                raise RuntimeError(f"ONNX embedding failed: {exc}") from exc
+        if self._backend == "ollama":
+            try:
+                return self._run_async(self._embed_via_ollama([text], model=model))[0]
+            except Exception as exc:
+                raise RuntimeError(f"Ollama embedding failed: {exc}") from exc
+        raise RuntimeError("No real embedding backend available for strict embedding")
+
+    def embed_batch(self, texts: list[str], model: str | None = None) -> list[list[float]]:
         self._load_model()
         if self._backend == "onnx" and self._model:
             try:
@@ -101,7 +118,7 @@ class EmbeddingService:
                 return [self._mock_embed(t) for t in texts]
         if self._backend == "ollama":
             try:
-                return self._run_async(self._embed_via_ollama(texts))
+                return self._run_async(self._embed_via_ollama(texts, model=model))
             except Exception as e:
                 logger.warning("Ollama batch embedding failed: %s, falling back to mock", e)
                 return [self._mock_embed(t) for t in texts]
@@ -123,7 +140,7 @@ class EmbeddingService:
                 return future.result()
         return asyncio.run(coro)
 
-    async def _embed_via_ollama(self, texts: list[str]) -> list[list[float]]:
+    async def _embed_via_ollama(self, texts: list[str], model: str | None = None) -> list[list[float]]:
         if not ollama_circuit_breaker.allow_request():
             raise RuntimeError("Ollama circuit breaker is OPEN — service unavailable")
 
@@ -133,21 +150,21 @@ class EmbeddingService:
         try:
             async with httpx.AsyncClient(base_url=settings.OLLAMA_BASE_URL, timeout=30.0) as client:
                 for text in texts:
-                    vectors.append(await self._embed_one(client, text))
+                    vectors.append(await self._embed_one(client, text, model=model))
             ollama_circuit_breaker.record_success()
         except Exception:
             ollama_circuit_breaker.record_failure()
             raise
         return vectors
 
-    async def _embed_one(self, client, text: str) -> list[float]:
+    async def _embed_one(self, client, text: str, model: str | None = None) -> list[float]:
         """Embed one text via Ollama.
 
         Modern Ollama exposes POST /api/embed with an "input" field. Older
         builds only provide POST /api/embeddings with "prompt". Try the
         current endpoint first, fall back to the legacy one.
         """
-        model = settings.EMBEDDING_MODEL_NAME
+        model = model or settings.EMBEDDING_MODEL_NAME
 
         resp = await client.post("/api/embed", json={"model": model, "input": text})
         if resp.status_code == 404:
@@ -190,15 +207,15 @@ class EmbeddingService:
         norm = sum(v * v for v in vec) ** 0.5
         return [v / norm for v in vec]
 
-    def embed_single(self, text: str) -> list[float]:
+    def embed_single(self, text: str, model: str | None = None) -> list[float]:
         """Embed a single text into a vector (alias for embed)."""
-        return self.embed(text)
+        return self.embed(text, model=model)
 
-    def _get_model_name(self) -> str:
+    def _get_model_name(self, model: str | None = None) -> str:
         if self._backend == "onnx":
             return "onnx-nomic-embed-text"
         elif self._backend == "ollama":
-            return settings.EMBEDDING_MODEL_NAME
+            return model or settings.EMBEDDING_MODEL_NAME
         return "mock-embedding"
 
     def compute_embedding_id(self, text: str) -> str:
@@ -220,3 +237,16 @@ def get_embedding_service() -> EmbeddingService:
             if _embedding_service is None:
                 _embedding_service = EmbeddingService()
     return _embedding_service
+
+
+def resolve_user_embedding_model(db, user_id: int | None) -> str | None:
+    """Return the embedding model the user picked in Settings, if any."""
+    if user_id is None:
+        return None
+    try:
+        from backend.app.models.privacy.user_settings import UserModelSettings
+
+        row = db.query(UserModelSettings).filter(UserModelSettings.user_id == user_id).first()
+        return row.embedding_model if row else None
+    except Exception:
+        return None

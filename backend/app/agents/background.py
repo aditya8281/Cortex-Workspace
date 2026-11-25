@@ -37,7 +37,11 @@ async def run_agent_background(run_id: int, agent_id: int, user_id: int, input_t
     try:
         manager = AgentRunManager(db, event_callback=lambda e: asyncio.create_task(_emit(run_id, e)))
         _active_runs[run_id] = asyncio.current_task()
-        await manager.run_agent(agent_id=agent_id, user_id=user_id, input_text=input_text)
+        # Execute the run record the caller already created.
+        run = manager.get_run(run_id)
+        if run is None:
+            run = manager.create_run(agent_id, user_id, input_text)
+        await manager.run_agent(agent_id=agent_id, user_id=user_id, input_text=input_text, run=run)
     except Exception as e:
         logger.error("Background agent run %d failed: %s", run_id, e)
         await _emit(run_id, {"type": "error", "message": str(e)})

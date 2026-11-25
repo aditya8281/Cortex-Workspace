@@ -14,7 +14,7 @@ class LlamaCppProvider(LLMProvider):
     def __init__(
         self,
         model_path: str,
-        n_ctx: int = 8192,
+        n_ctx: int = 16384,
         n_gpu_layers: int = 0,
         n_threads: int = 8,
         n_batch: int = 2048,
@@ -181,6 +181,14 @@ class LlamaCppProvider(LLMProvider):
                 "description": f"Local GGUF · {self._n_ctx}ctx · {self._n_threads}th · batch {self._n_batch} · mmap={self._use_mmap}",
             }
         ]
+
+    async def context_window(self, model: str | None = None) -> int | None:
+        """Return configured llama.cpp context window."""
+        return self._n_ctx
+
+    async def default_model(self) -> str | None:
+        """Return configured model path as concrete model identifier."""
+        return self._model_path
 
     def provider_name(self) -> str:
         return "llama.cpp"

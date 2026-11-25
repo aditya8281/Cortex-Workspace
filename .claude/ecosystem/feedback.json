@@ -42,5 +42,92 @@
       "Fix pre-existing E701/SIM102 style issues in decision-tracking/, planning/, architecture/ hooks",
       "Enable ruff --fix --unsafe-fixes as part of make lint"
     ]
+  },
+  {
+    "timestamp": "2026-11-22T06:34:26Z",
+    "command": "task-5-memory-context-protocol",
+    "outcome": "success",
+    "learnings": [
+      "Chat context must reserve output and per-iteration tool space before assembly",
+      "Complete LLM message counts include per-message overhead and tool results",
+      "Newest-window trimming must use actual token counts rather than character heuristics",
+      "Provider-controlled content needs escaped untrusted-data boundaries and instruction redaction"
+    ],
+    "suggestions": [
+      "Run full repository gates after shared Task 2-10 changes are consolidated",
+      "Run live PostgreSQL, Qdrant, and Ollama end-to-end validation in integration environment"
+    ]
+  },
+  {
+    "timestamp": "2026-11-22T07:58:20Z",
+    "command": "task-5-review-fixes",
+    "outcome": "success",
+    "learnings": [
+      "No-repo RAG must resolve owned RepoIndex rows before retrieval and omit RAG when no owned scope exists",
+      "Memory reinforcement metadata must correspond to a complete sanitized item rendered in the final block",
+      "Synchronous provider work must run in worker threads while each provider owns its SQLAlchemy session",
+      "Conversation message reads must join Conversation and filter by the authenticated user ID"
+    ],
+    "suggestions": [
+      "Run live PostgreSQL and Qdrant ownership tests after shared Task 2-10 changes are consolidated",
+      "Run full repository gates after shared Task 2-10 changes are consolidated"
+    ]
+  },
+  {
+    "timestamp": "2026-11-22T08:26:37Z",
+    "command": "task-5-duplicate-retention-fix",
+    "outcome": "success",
+    "learnings": [
+      "Retained memory metadata must use one-to-one rendered occurrence ownership rather than text-membership sets",
+      "Whole-item prefix candidates must carry exact provider-item identities and occurrence counts",
+      "Duplicate rendered memory text must not preserve reinforcement metadata for a dropped row"
+    ],
+    "suggestions": [
+      "Run full repository gates after shared Task 2-10 changes are consolidated",
+      "Run live PostgreSQL, Qdrant, and Ollama end-to-end validation in integration environment"
+    ]
+  },
+  {
+    "timestamp": "2026-11-22T08:49:23Z",
+    "command": "task-5-cross-category-occurrence-fix",
+    "outcome": "success",
+    "learnings": [
+      "Provider metadata order must match rendered occurrence order",
+      "Fixed category rendering requires metadata to be reordered by category while preserving retrieval rank within each group",
+      "Cross-category duplicate text must reinforce the row represented by the surviving rendered occurrence"
+    ],
+    "suggestions": [
+      "Run full repository gates after shared Task 2-10 changes are consolidated",
+      "Run live PostgreSQL, Qdrant, and Ollama end-to-end validation in integration environment"
+    ]
+  },
+  {
+    "timestamp": "2026-11-22T09:50:48Z",
+    "command": "task-6-memory-context-protocol",
+    "outcome": "success",
+    "learnings": [
+      "Conversation summary point IDs must be deterministic UUIDv5 values and never summary-{id}",
+      "Reply indexing must run after stream completion with a fresh session and bounded complete-turn selection",
+      "Backfill must select conversations by newest-message versus latest-summary coverage and repair null summary and active-LTM embeddings",
+      "Production summarizer failures degrade deterministically while injected custom summarizer failures leave the range unindexed"
+    ],
+    "suggestions": [
+      "Run live PostgreSQL, Qdrant, and Ollama end-to-end validation in integration environment",
+      "Run full repository gates after shared Task 2-10 changes are consolidated"
+    ]
+  },
+  {
+    "timestamp": "2026-11-22T10:40:21Z",
+    "command": "task-6-review-fixes",
+    "outcome": "success",
+    "learnings": [
+      "Backfill readiness must filter complete post-cutoff user/assistant turns before applying the bounded candidate limit",
+      "Oversized complete turns can use deterministic head/tail message copies while preserving the full source range and unchanged persisted rows",
+      "Qdrant false and exception failures preserve committed summaries and remain repairable with deterministic UUIDv5 point IDs"
+    ],
+    "suggestions": [
+      "Run live PostgreSQL and Qdrant validation after shared Task 2-10 changes are consolidated",
+      "Run full repository gates after shared Task 2-10 changes are consolidated"
+    ]
   }
 ]}

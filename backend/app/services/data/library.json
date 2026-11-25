@@ -1,8 +1,8 @@
 {
-  "scraped_at": "2026-07-29T13:45:12.534523+00:00",
+  "scraped_at": "2026-11-25T08:36:47.773623+00:00",
   "source": "https://ollama.com/library",
-  "total_models": 234,
-  "total_tags": 838,
+  "total_models": 272,
+  "total_tags": 969,
   "models": [
     {
       "name": "alfred",
@@ -24,6 +24,14 @@
       "tags": [
         "latest",
         "72b"
+      ]
+    },
+    {
+      "name": "autotrust-jev",
+      "tags": [
+        "latest",
+        "9b",
+        "35b"
       ]
     },
     {
@@ -50,6 +58,12 @@
       ]
     },
     {
+      "name": "beam",
+      "tags": [
+        "cloud"
+      ]
+    },
+    {
       "name": "bespoke-minicheck",
       "tags": [
         "latest",
@@ -68,6 +82,32 @@
       "tags": [
         "latest",
         "567m"
+      ]
+    },
+    {
+      "name": "bonsai-2",
+      "tags": [
+        "latest",
+        "2b",
+        "4b",
+        "9b",
+        "27b"
+      ]
+    },
+    {
+      "name": "clef",
+      "tags": [
+        "latest",
+        "27b",
+        "cloud",
+        "27b-cloud"
+      ]
+    },
+    {
+      "name": "clef-flash",
+      "tags": [
+        "latest",
+        "9b"
       ]
     },
     {
@@ -177,6 +217,32 @@
       ]
     },
     {
+      "name": "d1",
+      "tags": [
+        "latest",
+        "2b",
+        "3b"
+      ]
+    },
+    {
+      "name": "d1-omni",
+      "tags": [
+        "latest",
+        "600m",
+        "2b"
+      ]
+    },
+    {
+      "name": "d3",
+      "tags": [
+        "latest",
+        "2b",
+        "4b",
+        "9b",
+        "27b"
+      ]
+    },
+    {
       "name": "dbrx",
       "tags": [
         "latest",
@@ -273,15 +339,17 @@
       ]
     },
     {
-      "name": "deepseek-v4-flash",
+      "name": "deepseek-v4-pro",
       "tags": [
-        "cloud"
+        "cloud",
+        "0813-cloud"
       ]
     },
     {
-      "name": "deepseek-v4-pro",
+      "name": "deepseek-v4.1-flash",
       "tags": [
-        "cloud"
+        "cloud",
+        "1017-cloud"
       ]
     },
     {
@@ -366,6 +434,16 @@
       ]
     },
     {
+      "name": "embeddinggemma-2",
+      "tags": [
+        "latest",
+        "270m",
+        "440m",
+        "570m",
+        "740m"
+      ]
+    },
+    {
       "name": "everythinglm",
       "tags": [
         "latest",
@@ -424,16 +502,17 @@
       ]
     },
     {
+      "name": "flint",
+      "tags": [
+        "latest",
+        "40b"
+      ]
+    },
+    {
       "name": "functiongemma",
       "tags": [
         "latest",
         "270m"
-      ]
-    },
-    {
-      "name": "gemini-3-flash-preview",
-      "tags": [
-        "latest"
       ]
     },
     {
@@ -500,13 +579,19 @@
       ]
     },
     {
-      "name": "glm-5.1",
+      "name": "glm-5.2",
       "tags": [
         "cloud"
       ]
     },
     {
-      "name": "glm-5.2",
+      "name": "glm-5.3",
+      "tags": [
+        "cloud"
+      ]
+    },
+    {
+      "name": "glm-5.3-flash",
       "tags": [
         "cloud"
       ]
@@ -670,6 +755,15 @@
       ]
     },
     {
+      "name": "granite4.2",
+      "tags": [
+        "latest",
+        "3b",
+        "8b",
+        "30b"
+      ]
+    },
+    {
       "name": "hermes3",
       "tags": [
         "latest",
@@ -677,6 +771,27 @@
         "8b",
         "70b",
         "405b"
+      ]
+    },
+    {
+      "name": "hy4",
+      "tags": [
+        "cloud"
+      ]
+    },
+    {
+      "name": "inkling-2-mini",
+      "tags": [
+        "latest",
+        "26b-a5b",
+        "26b-a5b-nvfp4",
+        "26b-a5b-iq4_NL"
+      ]
+    },
+    {
+      "name": "inkling-2-small",
+      "tags": [
+        "cloud"
       ]
     },
     {
@@ -690,9 +805,24 @@
       ]
     },
     {
-      "name": "kimi-k2.5",
+      "name": "kev",
       "tags": [
-        "cloud"
+        "latest",
+        "0.8b-mlx-bf16",
+        "0.8b-mxfp8",
+        "0.8b-q8_0",
+        "0.8b-bf16",
+        "4b-mlx-bf16",
+        "4b-q4_K_M",
+        "4b-q8_0",
+        "4b-bf16",
+        "9b-mlx-bf16",
+        "9b-nvfp4",
+        "9b-q4_K_M",
+        "9b-q8_0",
+        "9b-bf16",
+        "27b-mlx-bf16",
+        "27b-nvfp4"
       ]
     },
     {
@@ -714,6 +844,12 @@
       ]
     },
     {
+      "name": "kimi-k3.1-pro",
+      "tags": [
+        "cloud"
+      ]
+    },
+    {
       "name": "laguna-s-2.1",
       "tags": [
         "latest",
@@ -722,6 +858,7 @@
         "q4_K_M",
         "q8_0",
         "f16",
+        "dflash-nvfp4",
         "mlx-bf16"
       ]
     },
@@ -750,6 +887,18 @@
       ]
     },
     {
+      "name": "laya",
+      "tags": [
+        "latest",
+        "322m-multilingual-mlx-fp16",
+        "322m-multilingual-bf16",
+        "421m-english-mlx-fp16",
+        "421m-english-bf16",
+        "421m-typed-decisions-mlx-fp16",
+        "421m-typed-decisions-bf16"
+      ]
+    },
+    {
       "name": "lfm2",
       "tags": [
         "latest",
@@ -760,7 +909,8 @@
       "name": "lfm2.5",
       "tags": [
         "latest",
-        "8b"
+        "8b",
+        "24b"
       ]
     },
     {
@@ -768,6 +918,34 @@
       "tags": [
         "latest",
         "1.2b"
+      ]
+    },
+    {
+      "name": "lfm3",
+      "tags": [
+        "latest",
+        "1.7b"
+      ]
+    },
+    {
+      "name": "lfm3-audio",
+      "tags": [
+        "latest",
+        "2b"
+      ]
+    },
+    {
+      "name": "lfm3-omni",
+      "tags": [
+        "latest",
+        "2b"
+      ]
+    },
+    {
+      "name": "lfm3-vl",
+      "tags": [
+        "latest",
+        "2b"
       ]
     },
     {
@@ -1002,6 +1180,25 @@
       ]
     },
     {
+      "name": "mimo-v2.6",
+      "tags": [
+        "latest",
+        "9b"
+      ]
+    },
+    {
+      "name": "mimo-v2.6-flash",
+      "tags": [
+        "cloud"
+      ]
+    },
+    {
+      "name": "mimo-v2.6-pro",
+      "tags": [
+        "cloud"
+      ]
+    },
+    {
       "name": "minicpm-v",
       "tags": [
         "latest",
@@ -1023,19 +1220,13 @@
       ]
     },
     {
-      "name": "minimax-m2.5",
-      "tags": [
-        "cloud"
-      ]
-    },
-    {
-      "name": "minimax-m2.7",
-      "tags": [
-        "cloud"
-      ]
-    },
-    {
       "name": "minimax-m3",
+      "tags": [
+        "cloud"
+      ]
+    },
+    {
+      "name": "minimax-m3.1-flash",
       "tags": [
         "cloud"
       ]
@@ -1064,9 +1255,9 @@
       ]
     },
     {
-      "name": "mistral-large-3",
+      "name": "mistral-large-4",
       "tags": [
-        "675b-cloud"
+        "cloud"
       ]
     },
     {
@@ -1135,6 +1326,20 @@
       ]
     },
     {
+      "name": "muse-glimmer",
+      "tags": [
+        "latest",
+        "30b",
+        "30b-mlx"
+      ]
+    },
+    {
+      "name": "muse-spark-open",
+      "tags": [
+        "cloud"
+      ]
+    },
+    {
       "name": "mxbai-embed-large",
       "tags": [
         "latest",
@@ -1154,7 +1359,8 @@
         "latest",
         "4b",
         "30b",
-        "30b-cloud"
+        "4b-mlx",
+        "30b-mlx"
       ]
     },
     {
@@ -1172,10 +1378,33 @@
       ]
     },
     {
+      "name": "nemotron-3.5-bolt",
+      "tags": [
+        "latest",
+        "e4b"
+      ]
+    },
+    {
+      "name": "nemotron-3.5-lightning",
+      "tags": [
+        "latest",
+        "30b",
+        "30b-mlx"
+      ]
+    },
+    {
+      "name": "nemotron-3.5-super",
+      "tags": [
+        "latest",
+        "120b"
+      ]
+    },
+    {
       "name": "nemotron-cascade-2",
       "tags": [
         "latest",
-        "30b"
+        "30b",
+        "30b-mlx"
       ]
     },
     {
@@ -1188,7 +1417,9 @@
     {
       "name": "nemotron3",
       "tags": [
-        "33b"
+        "latest",
+        "33b",
+        "33b-mlx"
       ]
     },
     {
@@ -1203,6 +1434,20 @@
       "tags": [
         "latest",
         "13b"
+      ]
+    },
+    {
+      "name": "nimble",
+      "tags": [
+        "latest",
+        "9b"
+      ]
+    },
+    {
+      "name": "nimble-v3",
+      "tags": [
+        "latest",
+        "9b"
       ]
     },
     {
@@ -1395,6 +1640,15 @@
       ]
     },
     {
+      "name": "ornith-1.5",
+      "tags": [
+        "9b",
+        "35b",
+        "122b",
+        "397b"
+      ]
+    },
+    {
       "name": "paraphrase-multilingual",
       "tags": [
         "latest",
@@ -1456,6 +1710,39 @@
       "tags": [
         "latest",
         "34b"
+      ]
+    },
+    {
+      "name": "phonon",
+      "tags": [
+        "latest",
+        "de",
+        "en",
+        "es",
+        "fr",
+        "multilingual",
+        "pt",
+        "31m-en",
+        "40m-de",
+        "40m-en",
+        "40m-es",
+        "40m-fr",
+        "40m-multilingual",
+        "40m-pt"
+      ]
+    },
+    {
+      "name": "pplx-decider",
+      "tags": [
+        "latest",
+        "27b"
+      ]
+    },
+    {
+      "name": "pplx-decider-flash",
+      "tags": [
+        "latest",
+        "4b"
       ]
     },
     {
@@ -1600,9 +1887,7 @@
         "4b-mlx",
         "9b-mlx",
         "27b-mlx",
-        "35b-mlx",
-        "cloud",
-        "397b-cloud"
+        "35b-mlx"
       ]
     },
     {
@@ -1613,6 +1898,20 @@
         "35b",
         "27b-mlx",
         "35b-mlx"
+      ]
+    },
+    {
+      "name": "qwen3.8",
+      "tags": [
+        "latest",
+        "27b",
+        "27b-mlx"
+      ]
+    },
+    {
+      "name": "qwen3.8-flash-next",
+      "tags": [
+        "125b-mlx"
       ]
     },
     {
@@ -1643,6 +1942,13 @@
       "tags": [
         "latest",
         "70b"
+      ]
+    },
+    {
+      "name": "ripple-preview",
+      "tags": [
+        "latest",
+        "65b"
       ]
     },
     {
@@ -1797,6 +2103,21 @@
       "tags": [
         "latest",
         "7b"
+      ]
+    },
+    {
+      "name": "strands-decider",
+      "tags": [
+        "latest",
+        "2b"
+      ]
+    },
+    {
+      "name": "tev1",
+      "tags": [
+        "latest",
+        "0.8b",
+        "4b"
       ]
     },
     {

@@ -182,6 +182,88 @@ def test_stream_receives_buffered_chunks(client, mock_auth, db_session):
     assert content == "Hello world!"
 
 
+@pytest.mark.asyncio
+async def test_generation_uses_one_protocol_system_prompt(monkeypatch, db_session) -> None:
+    from sqlalchemy.orm import sessionmaker
+
+    from backend.app.api.v1.interaction import conversations
+    from backend.app.models.interaction.conversation import Conversation
+    from backend.app.services.intelligence.llm.manager import llm_manager
+    from backend.app.services.interaction.conversation import ConversationService
+    from backend.app.services.memory import providers as provider_module
+    from backend.app.services.memory.protocol import ContextBlock
+
+    conversation = Conversation(user_id=1, title="Protocol chat", message_count=1)
+    db_session.add(conversation)
+    db_session.commit()
+    db_session.refresh(conversation)
+
+    factory = sessionmaker(
+        bind=db_session.get_bind(),
+        autocommit=False,
+        autoflush=False,
+        expire_on_commit=False,
+    )
+    monkeypatch.setattr("backend.app.db.session.SessionLocal", factory)
+    monkeypatch.setattr(
+        conversations,
+        "_get_svc",
+        lambda db, _user_id: ConversationService(db),
+    )
+    monkeypatch.setattr(
+        conversations,
+        "_build_chat_operational_prompt",
+        lambda _content: ("OPERATIONAL RULES", 2),
+    )
+
+    class _Provider:
+        name = "profile"
+        priority = 10
+
+        async def provide(self, _request):
+            return ContextBlock(
+                provider=self.name,
+                title="USER PROFILE",
+                text="Name: Protocol User",
+                tokens=0,
+                priority=self.priority,
+            )
+
+    monkeypatch.setattr(provider_module, "build_default_providers", lambda _purpose: (_Provider(),))
+    monkeypatch.setattr(provider_module, "record_retained_memory_usage", lambda *_args: 0)
+
+    async def _resolve_model_id(_model=None):
+        return "test-model"
+
+    async def _resolve_context_window(_model=None, db=None):
+        return 32768
+
+    captured: list[list] = []
+
+    async def _chat_stream(messages, **_kwargs):
+        captured.append(list(messages))
+        yield {"type": "content", "text": "Answer"}
+
+    monkeypatch.setattr(llm_manager, "resolve_model_id", _resolve_model_id)
+    monkeypatch.setattr(llm_manager, "resolve_context_window", _resolve_context_window)
+    monkeypatch.setattr(llm_manager, "chat_stream", _chat_stream)
+    monkeypatch.setattr(conversations, "schedule_memory_extraction", lambda *_args, **_kwargs: None)
+
+    await conversations._generate_response_task_impl(
+        conversation.id,
+        "Current question",
+        user_id=1,
+        model="test-model",
+    )
+
+    assert captured
+    messages = captured[0]
+    assert sum(message.role == "system" for message in messages) == 1
+    assert "USER PROFILE" in messages[0].content
+    assert "OPERATIONAL RULES" in messages[0].content
+    assert any(message.role == "user" and message.content == "Current question" for message in messages)
+
+
 def test_send_message_not_found(client, mock_auth):
     """Test POST returns 404 for nonexistent conversation."""
     resp = client.post(

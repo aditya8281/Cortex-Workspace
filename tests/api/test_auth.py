@@ -233,3 +233,72 @@ def test_delete_user_soft_delete(client):
             db.close()
     finally:
         shutil.rmtree(storage, ignore_errors=True)
+
+
+def test_restore_with_username_after_token_revoked(client):
+    """Deleting an account revokes its token and blocks logins, so the
+    advertised 7-day grace period needs a username+password restore path."""
+    from backend.app.api.deps import get_db
+    from backend.app.main import app
+    from backend.app.models.interaction.user import User
+
+    storage = _make_test_storage("cortex_rs_")
+    try:
+        register_payload = {
+            "username": "restoreuser",
+            "full_name": "Restore User",
+            "nickname": "restore",
+            "password": "MyPass123!",
+            "confirm_password": "MyPass123!",
+            "vault_password": "VaultPass123!",
+            "personal_storage_path": str(storage),
+        }
+        reg_resp = client.post("/api/v1/auth/register", json=register_payload)
+        assert reg_resp.status_code == 200
+        user_id = reg_resp.json()["user"]["id"]
+
+        login_resp = client.post("/api/v1/auth/login", json={"username": "restoreuser", "password": "MyPass123!"})
+        assert login_resp.status_code == 200
+        token = login_resp.json()["access_token"]
+        headers = {"Authorization": f"Bearer {token}"}
+
+        del_resp = client.request("DELETE", "/api/v1/auth/me", json={"password": "MyPass123!"}, headers=headers)
+        assert del_resp.status_code == 200
+
+        # Login is blocked while the account is soft-deleted.
+        blocked = client.post("/api/v1/auth/login", json={"username": "restoreuser", "password": "MyPass123!"})
+        assert blocked.status_code in (401, 403)
+
+        # Restore without a token — username + password only.
+        restore_resp = client.post(
+            "/api/v1/auth/restore",
+            json={"username": "restoreuser", "password": "MyPass123!"},
+        )
+        assert restore_resp.status_code == 200, restore_resp.text
+
+        db = next(app.dependency_overrides[get_db]())
+        try:
+            user = db.query(User).filter(User.id == user_id).first()
+            assert user is not None
+            assert user.deleted_at is None
+        finally:
+            db.close()
+
+        # And the account can sign in again.
+        login_again = client.post("/api/v1/auth/login", json={"username": "restoreuser", "password": "MyPass123!"})
+        assert login_again.status_code == 200
+
+        # Wrong password must not restore.
+        client.request(
+            "DELETE",
+            "/api/v1/auth/me",
+            json={"password": "MyPass123!"},
+            headers={"Authorization": f"Bearer {login_again.json()['access_token']}"},
+        )
+        bad = client.post(
+            "/api/v1/auth/restore",
+            json={"username": "restoreuser", "password": "WrongPass123!"},
+        )
+        assert bad.status_code == 401
+    finally:
+        shutil.rmtree(storage, ignore_errors=True)

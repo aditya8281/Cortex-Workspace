@@ -26,6 +26,16 @@ Registered at `/api/v1/auth/*` (no domain prefix).
 
 All routes under `/api/v1/memory/*`.
 
+### Memory Context Protocol
+
+| Route | Method | Purpose |
+|-------|--------|---------|
+| `/api/v1/memory/context/preview` | GET | Preview assembled context for a query (debugging) |
+| `/api/v1/memory/context/preferences` | GET | List user's active learned preferences |
+| `/api/v1/memory/context/preferences` | PUT | Create/explicit upsert preference (source=explicit, confidence=1.0) |
+| `/api/v1/memory/context/preferences/{id}` | PATCH | Update preference (value, confidence, is_active) |
+| `/api/v1/memory/context/preferences/{id}` | DELETE | Deactivate preference (soft delete) |
+
 ### Knowledge
 
 | Route | Method | Purpose |
@@ -34,12 +44,21 @@ All routes under `/api/v1/memory/*`.
 | `/api/v1/memory/knowledge/stats` | GET | Knowledge statistics |
 | `/api/v1/memory/knowledge/retrieval-metrics` | GET | Retrieval performance metrics |
 
+### Knowledge Entries
+
+| Route | Method | Purpose |
+|-------|--------|---------|
+| `/api/v1/memory` | GET | List knowledge entries (paginated, filter by category) |
+| `/api/v1/memory` | POST | Create a knowledge entry (embedded on write) |
+| `/api/v1/memory/{entry_id}` | GET/PUT/DELETE | Read, update (re-embeds on content change), delete |
+| `/api/v1/memory/bulk-embed` | POST | Queue a background re-embed of the given entry ids |
+
 ### Search
 
 | Route | Method | Purpose |
 |-------|--------|---------|
 | `/api/v1/memory/search` | GET/POST | Unified search |
-| `/api/v1/memory/search/answer` | POST | AI-powered answer generation |
+| `/api/v1/memory/search/answer` | POST | AI-powered answer generation (uses MCP) |
 
 ### Long-Term Memory
 
@@ -101,7 +120,7 @@ All routes under `/api/v1/awareness/*`.
 | `/api/v1/awareness/indexing/config` | GET/PUT | Indexing configuration |
 | `/api/v1/awareness/indexing/preview` | POST | Preview indexing scope |
 | `/api/v1/awareness/project/scan` | GET | Detect project type/frameworks |
-| `/api/v1/awareness/repos` | GET/POST | List/create repositories |
+| `/api/v1/awareness/repos` | GET/POST | List/create repositories (any existing folder may be indexed) |
 | `/api/v1/awareness/repos/{id}` | GET/PUT/DELETE | Repository CRUD |
 | `/api/v1/awareness/repos/{id}/index` | POST | Trigger repository indexing |
 | `/api/v1/awareness/repos/{id}/graph` | GET | Repository code graph |
@@ -221,6 +240,15 @@ All routes under `/api/v1/` (interaction router has no prefix).
 |-------|--------|---------|
 | `/api/v1/me/profile` | GET/PUT | Get/update profile |
 | `/api/v1/me/profile/photo` | POST/GET/DELETE | Upload/get/delete avatar |
+| `/api/v1/me/profile/photo/{user_id}` | GET | Get another user's avatar (own only) |
+
+### Account
+
+| Route | Method | Purpose |
+|-------|--------|---------|
+| `/api/v1/auth/me` | GET/PUT | Current user; PUT changes the vault password |
+| `/api/v1/auth/me` | DELETE | Soft-delete the account (password required, 7-day grace period) |
+| `/api/v1/auth/restore` | POST | Restore a soft-deleted account (token, or username + password) |
 
 ## System Domain
 
@@ -237,28 +265,28 @@ All routes under `/api/v1/` (system router has no prefix).
 
 ## Execution Domain
 
-All routes under `/api/v1/execution/*` (prefixed in router).
+Tools live under `/api/v1/tools/*`, workflows under `/api/v1/workflows/*`.
 
 ### Tools
 
 | Route | Method | Purpose |
 |-------|--------|---------|
-| `/api/v1/execution/execute` | POST | Execute a tool |
-| `/api/v1/execution/execute-with-retry` | POST | Execute tool with automatic retry |
-| `/api/v1/execution/list` | GET | List available tools |
-| `/api/v1/execution/stats` | GET | Execution statistics |
-| `/api/v1/execution/{execution_id}` | GET | Get execution details |
+| `/api/v1/tools/execute` | POST | Execute a tool |
+| `/api/v1/tools/execute-with-retry` | POST | Execute tool with automatic retry |
+| `/api/v1/tools/list` | GET | List available tools |
+| `/api/v1/tools/stats` | GET | Execution statistics |
+| `/api/v1/tools/{execution_id}` | GET | Get execution details |
 
 ### Workflows
 
 | Route | Method | Purpose |
 |-------|--------|---------|
-| `/api/v1/execution/workflows/create` | POST | Create a workflow |
-| `/api/v1/execution/workflows/list` | GET | List workflows |
-| `/api/v1/execution/workflows/{workflow_id}` | GET | Get workflow details |
-| `/api/v1/execution/workflows/{workflow_id}/run` | POST | Run a workflow |
-| `/api/v1/execution/workflows/{workflow_id}/cancel` | POST | Cancel a running workflow |
-| `/api/v1/execution/workflows/{workflow_id}/duplicate` | POST | Duplicate a workflow |
+| `/api/v1/workflows/create` | POST | Create a workflow |
+| `/api/v1/workflows/list` | GET | List workflows |
+| `/api/v1/workflows/{workflow_id}` | GET | Get workflow details |
+| `/api/v1/workflows/{workflow_id}/run` | POST | Run a workflow |
+| `/api/v1/workflows/{workflow_id}/cancel` | POST | Cancel a running workflow |
+| `/api/v1/workflows/{workflow_id}/duplicate` | POST | Duplicate a workflow |
 
 ## Developer Domain
 
@@ -355,6 +383,10 @@ All routes under `/api/v1/` (integration router has no prefix).
 | `LLM_MODEL_PATH` | — | Path to local GGUF model file |
 | `OLLAMA_BASE_URL` | `http://localhost:11434` | Ollama server URL |
 | `LLM_CONTEXT_SIZE` | `8192` | LLM context window size |
+| `LLM_MAX_TOKENS` | `4096` | Max tokens per generation |
+| `LLM_DEFAULT_MODEL` | _(empty)_ | Model used when the chat names none; empty = provider picks |
+| `LLM_BACKGROUND_MODEL` | _(empty)_ | Model for background work (memory extraction); empty = default chat model |
+| `OLLAMA_CONTEXT_LENGTH` | `0` | Context length Ollama serves; 0 = ask the server |
 | `LLM_GPU_LAYERS` | `0` | GPU layers for llama.cpp |
 | `LLM_BATCH_SIZE` | `2048` | Prompt processing batch size |
 | `LLM_CONCURRENCY` | `4` | Max concurrent LLM requests |
@@ -370,5 +402,18 @@ All routes under `/api/v1/` (integration router has no prefix).
 | `OLLAMA_DEFAULT_URL` | `http://localhost:11434` | Default Ollama provider URL |
 | `LLAMACPP_DEFAULT_URL` | `http://localhost:1234` | Default llama.cpp provider URL |
 | `RATE_LIMIT_ENABLED` | `True` | Enable rate limiting |
-| `RATE_LIMIT_REQUESTS` | `100` | Max requests per window |
+| `RATE_LIMIT_REQUESTS` | `240` | Max requests per window (general API bucket; credential endpoints keep 10/min) |
 | `RATE_LIMIT_WINDOW_SECONDS` | `60` | Rate limit window duration |
+
+### Per-user model choices
+
+`GET/PUT /api/v1/privacy/models/settings` carries three model fields:
+
+| Field | Meaning |
+|-------|---------|
+| `embedding_model` | Model used to index this user's documents and memories |
+| `default_model` | Chat model used when a conversation does not name one (Settings → Models) |
+| `background_model` | Model used for background work — memory extraction, summarisation (Settings → Models) |
+
+Empty values fall back to the server settings `LLM_DEFAULT_MODEL` and
+`LLM_BACKGROUND_MODEL`.

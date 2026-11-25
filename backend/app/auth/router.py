@@ -131,9 +131,11 @@ class RefreshRequest(BaseModel):
 
 
 @router.post("/api/v1/auth/refresh", response_model=TokenResponse)
-async def refresh(body: RefreshRequest, request: Request, response: Response, db: Session = Depends(get_db)):
+async def refresh(
+    request: Request, response: Response, db: Session = Depends(get_db), body: RefreshRequest | None = None
+):
     ip = request.client.host if request.client else None
-    refresh_token = _get_refresh_token(request, body.refresh_token)
+    refresh_token = _get_refresh_token(request, body.refresh_token if body else None)
     if not refresh_token:
         raise HTTPException(status_code=401, detail="Refresh token missing")
     result = await auth_service.refresh_tokens(db, refresh_token, ip)
@@ -142,9 +144,11 @@ async def refresh(body: RefreshRequest, request: Request, response: Response, db
 
 
 @router.post("/api/v1/auth/logout", response_model=dict[str, Any])
-async def logout(body: RefreshRequest, request: Request, response: Response, db: Session = Depends(get_db)):
+async def logout(
+    request: Request, response: Response, db: Session = Depends(get_db), body: RefreshRequest | None = None
+):
     ip = request.client.host if request.client else None
-    refresh_token = _get_refresh_token(request, body.refresh_token)
+    refresh_token = _get_refresh_token(request, body.refresh_token if body else None)
     await auth_service.logout_user(db, refresh_token, ip)
 
     access_token = _get_token(request)
@@ -321,6 +325,7 @@ async def delete_me(
 
 class RestoreAccountRequest(BaseModel):
     password: str
+    username: str | None = None
 
 
 @router.post("/api/v1/auth/restore", response_model=dict[str, Any])
@@ -330,16 +335,33 @@ async def restore_account(
     response: Response,
     db: Session = Depends(get_db),
 ):
-    """Restore a soft-deleted account within the 7-day grace period."""
+    """Restore a soft-deleted account within the 7-day grace period.
+
+    Two ways in:
+    * a valid access token (the account was just deleted and the session is
+      still alive), or
+    * username + password — deleting an account revokes its tokens and blocks
+      logins, so without this the advertised grace period is unreachable.
+    """
     token = _get_token(request)
-    if not token:
-        raise HTTPException(status_code=401, detail="Invalid token")
-    try:
-        user_id = verify_access_token(token)
-    except Exception:
-        raise HTTPException(status_code=401, detail="Invalid token")
-    user = db.query(User).filter(User.id == int(user_id)).first()
-    if not user or not user.deleted_at:
+    user: User | None = None
+
+    if token:
+        try:
+            user_id = verify_access_token(token)
+        except Exception:
+            user_id = None
+        if user_id:
+            user = db.query(User).filter(User.id == int(user_id)).first()
+
+    if user is None:
+        if not body.username:
+            raise HTTPException(status_code=401, detail="Invalid token")
+        user = db.query(User).filter(User.username == body.username, User.deleted_at.is_not(None)).first()
+        if not user:
+            raise HTTPException(status_code=404, detail="No deleted account found for that username")
+
+    if not user.deleted_at:
         raise HTTPException(status_code=400, detail="Account is not deleted or does not exist")
 
     # Check grace period

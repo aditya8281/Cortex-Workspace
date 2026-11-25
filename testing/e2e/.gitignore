@@ -1,0 +1,6 @@
+# Local test session state — never commit credentials or cookies
+.cookies
+.creds
+.calls.log
+# Generated fixtures
+fixtures/

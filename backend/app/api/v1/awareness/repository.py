@@ -32,6 +32,98 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 
+class BrowseEntry(BaseModel):
+    name: str
+    path: str
+    is_dir: bool = True
+    size: int = 0
+    child_dirs: int = 0
+    child_files: int = 0
+
+
+class BrowseResponse(BaseModel):
+    path: str
+    parent: str | None = None
+    storage_root: str
+    entries: list[BrowseEntry]
+
+
+@router.get("/repos/browse", response_model=BrowseResponse)
+def browse_directories(
+    path: str | None = Query(None, max_length=2048),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """List the folders a user can index.
+
+    The default listing is the user's own storage root. An explicitly typed
+    path may point anywhere on the machine — the user is indexing their own
+    files, and the app runs with their own privileges.
+    """
+    from pathlib import Path
+
+    from backend.app.services.memory.storage_registry import get_registry_for_user
+
+    registry = get_registry_for_user(db, current_user.id)
+    storage_root = Path(registry.storage_root).resolve() if registry else Path.home().resolve()
+
+    target = Path(path).expanduser().resolve() if path else storage_root
+    if not target.is_dir():
+        # The user's own storage root may be missing (fresh account, cleaned
+        # up by hand, restored from a backup) — recreate it rather than fail.
+        if target == storage_root:
+            try:
+                target.mkdir(parents=True, exist_ok=True)
+            except OSError as exc:
+                raise HTTPException(status_code=403, detail=f"Cannot create {target}: {exc}")
+        else:
+            raise HTTPException(status_code=404, detail=f"Not a directory: {target}")
+
+    entries: list[BrowseEntry] = []
+    try:
+        for child in sorted(target.iterdir(), key=lambda p: (not p.is_dir(), p.name.lower())):
+            if child.name.startswith("."):
+                continue
+            if child.is_dir():
+                sub_dirs = 0
+                sub_files = 0
+                try:
+                    for sub in child.iterdir():
+                        if sub.name.startswith("."):
+                            continue
+                        if sub.is_dir():
+                            sub_dirs += 1
+                        else:
+                            sub_files += 1
+                except OSError:
+                    pass
+                entries.append(
+                    BrowseEntry(
+                        name=child.name,
+                        path=str(child),
+                        is_dir=True,
+                        child_dirs=sub_dirs,
+                        child_files=sub_files,
+                    )
+                )
+            else:
+                try:
+                    size = child.stat().st_size
+                except OSError:
+                    size = 0
+                entries.append(BrowseEntry(name=child.name, path=str(child), is_dir=False, size=size))
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=f"Cannot read {target}: {exc}")
+
+    parent = str(target.parent) if target != storage_root else None
+    return BrowseResponse(
+        path=str(target),
+        parent=parent,
+        storage_root=str(storage_root),
+        entries=entries,
+    )
+
+
 class RepoCreatePayload(BaseModel):
     name: str = Field(min_length=1, max_length=256)
     path: str = Field(min_length=1, max_length=2048)
@@ -83,22 +175,13 @@ def create_repo(
     if not path.is_dir():
         raise HTTPException(status_code=400, detail=f"Path is not a directory: {payload.path}")
 
-    # Validate repo path is within user's storage root
-    from backend.app.services.memory.storage_registry import get_registry_for_user
-
-    registry = get_registry_for_user(db, current_user.id)
-    if registry:
-        storage_root = Path(registry.storage_root).resolve()
-        try:
-            path.relative_to(storage_root)
-        except ValueError:
-            raise HTTPException(
-                status_code=400,
-                detail=f"Repository path must be within storage root: {storage_root}",
-            )
-
-    # Check for duplicate path
-    existing = db.query(RepoIndex).filter(RepoIndex.repo_path == str(path)).first()
+    # Check for duplicate path — scoped to this user: two accounts may index
+    # the same folder, and one user's row must not block another's.
+    existing = (
+        db.query(RepoIndex)
+        .filter(RepoIndex.repo_path == str(path), RepoIndex.user_id == current_user.id)
+        .first()
+    )
     if existing:
         raise HTTPException(status_code=409, detail="Repository already registered")
 
@@ -228,15 +311,38 @@ def index_status(
 
     files = db.query(IndexedFile).filter(IndexedFile.repo_id == repo_id).all()
 
+    # Documents (PDF, DOCX, plain text, …) are indexed separately from code
+    # chunks, so report them too — otherwise a repo full of documents looked
+    # like it had indexed nothing.
+    from backend.app.models.memory.document import Document, DocumentChunk
+
+    repo_path = repo.repo_path
+    documents = (
+        db.query(Document)
+        .filter(
+            Document.user_id == repo.user_id,
+            Document.path.like(f"{repo_path}%"),
+            Document.deleted_at.is_(None),
+        )
+        .all()
+    )
+    document_chunks = (
+        db.query(DocumentChunk)
+        .filter(DocumentChunk.document_id.in_([d.id for d in documents]) if documents else DocumentChunk.id == -1)
+        .count()
+    )
+
     return {
         "repo_id": repo_id,
         "status": repo.status,
-        "total_files": repo.total_files,
-        "total_chunks": repo.total_chunks,
-        "indexed_files": len(files),
-        "indexed": sum(1 for f in files if f.status == "indexed"),
+        "total_files": repo.total_files + len(documents),
+        "total_chunks": repo.total_chunks + document_chunks,
+        "indexed_files": len(files) + len(documents),
+        "indexed": sum(1 for f in files if f.status == "indexed") + len(documents),
         "pending": sum(1 for f in files if f.status == "pending"),
         "errors": sum(1 for f in files if f.status == "error"),
+        "documents_indexed": len(documents),
+        "document_chunks": document_chunks,
         "last_indexed_at": repo.last_indexed_at.isoformat() if repo.last_indexed_at else None,
     }
 

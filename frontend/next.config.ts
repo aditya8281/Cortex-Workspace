@@ -12,12 +12,11 @@ const nextConfig: NextConfig = {
   },
 
   async rewrites() {
-    return [
-      {
-        source: "/api/:path*",
-        destination: `${userUrl}/api/:path*`,
-      },
-    ];
+    // /api/* is proxied by the route handler at app/api/[...path]/route.ts,
+    // which resolves the backend URL per request. A rewrite here would bake
+    // the port in at server start and break whenever the launcher moves the
+    // backend to a different port.
+    return [];
   },
 };
 

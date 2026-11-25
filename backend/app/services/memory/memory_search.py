@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from typing import Protocol
 
 from sqlalchemy import desc
 from sqlalchemy.orm import Session
@@ -11,7 +12,15 @@ from backend.app.models.memory.episodic import EpisodicMemory
 from backend.app.models.memory.memory_graph import MemoryEdge, MemoryNode
 from backend.app.models.memory.semantic import SemanticMemory
 from backend.app.models.memory.working import WorkingMemory
+from backend.app.services.memory.retrieval import MemoryRetriever, ScoredMemory
 from backend.app.services.memory.temporal import TemporalScoring
+
+
+class Retriever(Protocol):
+    """Public retrieval contract used by memory search."""
+
+    def recall(self, user_id: int, query: str, limit: int = 12) -> list[ScoredMemory]: ...
+
 
 # Scoring weights
 WEIGHT_TEXT_RELEVANCE = 0.30
@@ -24,9 +33,10 @@ WEIGHT_GRAPH_CENTRALITY = 0.10
 class MemorySearchService:
     """Cross-type memory search with multi-signal scoring."""
 
-    def __init__(self, db: Session) -> None:
+    def __init__(self, db: Session, retriever: Retriever | None = None) -> None:
         self.db = db
         self.temporal = TemporalScoring()
+        self._retriever = retriever
 
     def search(
         self,
@@ -36,127 +46,89 @@ class MemorySearchService:
         limit: int = 10,
         min_score: float = 0.0,
     ) -> list[dict]:
-        """Search across all memory types with multi-signal scoring."""
+        """Search relevant memories through the canonical hybrid retriever."""
+        if memory_type == "working":
+            return self._search_working(user_id, query, limit, min_score)
+
+        retriever = self._retriever or MemoryRetriever(self.db)
+        canonical = retriever.recall(user_id=user_id, query=query, limit=max(limit * 3, 20))
+        results: list[dict] = []
+        for memory in canonical:
+            if memory_type is not None and memory.memory_type != memory_type:
+                continue
+            if memory.score < min_score:
+                continue
+            result = {
+                "type": memory.memory_type,
+                "id": memory.memory_id,
+                "title": memory.title,
+                "content": memory.content,
+                "category": memory.category,
+                "confidence": memory.confidence,
+                "source": memory.source,
+                "created_at": memory.created_at.isoformat() if memory.created_at else None,
+                "score": memory.score,
+            }
+            if memory.memory_type == "episodic":
+                result["importance"] = memory.metadata.get("importance", memory.confidence)
+                result["emotion"] = memory.metadata.get("emotion")
+            results.append(result)
+
+        results.sort(
+            key=lambda item: (
+                -round(item["score"], 6),
+                -float(item.get("importance", 0.0)),
+            )
+        )
+        return results[:limit]
+
+    def _search_working(
+        self,
+        user_id: int,
+        query: str,
+        limit: int,
+        min_score: float,
+    ) -> list[dict]:
+        """Keep working-memory-only search available for compatibility."""
+        working = (
+            self.db.query(WorkingMemory)
+            .filter(
+                WorkingMemory.user_id == user_id,
+                WorkingMemory.content.ilike(f"%{query}%"),
+                WorkingMemory.expires_at > datetime.now(timezone.utc),
+            )
+            .all()
+        )
         results: list[dict] = []
         query_terms = query.lower().split()
-
-        # Search episodic memories
-        if memory_type is None or memory_type == "episodic":
-            episodic = (
-                self.db.query(EpisodicMemory)
-                .filter(
-                    EpisodicMemory.user_id == user_id,
-                    EpisodicMemory.content.ilike(f"%{query}%"),
-                )
-                .all()
+        for memory in working:
+            score = self._compute_score(
+                user_id=user_id,
+                content=memory.content,
+                importance=0.5,
+                confidence=1.0,
+                access_count=0,
+                created_at=memory.created_at,
+                last_accessed=None,
+                memory_id=memory.id,
+                memory_type="working",
+                query_terms=query_terms,
             )
-
-            for mem in episodic:
-                score = self._compute_score(
-                    user_id=user_id,
-                    content=mem.content,
-                    importance=mem.importance,
-                    confidence=mem.confidence,
-                    access_count=mem.access_count,
-                    created_at=mem.created_at,
-                    last_accessed=mem.last_accessed,
-                    memory_id=mem.id,
-                    memory_type="episodic",
-                    query_terms=query_terms,
-                )
-                if score >= min_score:
-                    results.append(
-                        {
-                            "type": "episodic",
-                            "id": mem.id,
-                            "content": mem.content,
-                            "importance": mem.importance,
-                            "confidence": mem.confidence,
-                            "emotion": mem.emotion,
-                            "created_at": mem.created_at.isoformat(),
-                            "score": score,
-                        }
-                    )
-
-        # Search semantic memories
-        if memory_type is None or memory_type == "semantic":
-            semantic = (
-                self.db.query(SemanticMemory)
-                .filter(
-                    SemanticMemory.user_id == user_id,
-                    SemanticMemory.content.ilike(f"%{query}%"),
-                )
-                .all()
+            score *= 1.2
+            if score < min_score:
+                continue
+            results.append(
+                {
+                    "type": "working",
+                    "id": memory.id,
+                    "content": memory.content,
+                    "slot": memory.slot,
+                    "priority": memory.priority,
+                    "created_at": memory.created_at.isoformat(),
+                    "score": min(1.0, score),
+                }
             )
-
-            for smem in semantic:
-                score = self._compute_score(
-                    user_id=user_id,
-                    content=smem.content,
-                    importance=smem.confidence,
-                    confidence=smem.confidence,
-                    access_count=smem.access_count,
-                    created_at=smem.created_at,
-                    last_accessed=smem.last_accessed,
-                    memory_id=smem.id,
-                    memory_type="semantic",
-                    query_terms=query_terms,
-                )
-                if score >= min_score:
-                    results.append(
-                        {
-                            "type": "semantic",
-                            "id": smem.id,
-                            "content": smem.content,
-                            "category": smem.category,
-                            "confidence": smem.confidence,
-                            "source": smem.source,
-                            "created_at": smem.created_at.isoformat(),
-                            "score": score,
-                        }
-                    )
-
-        # Search working memory
-        if memory_type is None or memory_type == "working":
-            working = (
-                self.db.query(WorkingMemory)
-                .filter(
-                    WorkingMemory.user_id == user_id,
-                    WorkingMemory.content.ilike(f"%{query}%"),
-                    WorkingMemory.expires_at > datetime.now(timezone.utc),
-                )
-                .all()
-            )
-
-            for wmem in working:
-                score = self._compute_score(
-                    user_id=user_id,
-                    content=wmem.content,
-                    importance=0.5,
-                    confidence=1.0,
-                    access_count=0,
-                    created_at=wmem.created_at,
-                    last_accessed=None,
-                    memory_id=wmem.id,
-                    memory_type="working",
-                    query_terms=query_terms,
-                )
-                score *= 1.2  # Working memory boost
-
-                if score >= min_score:
-                    results.append(
-                        {
-                            "type": "working",
-                            "id": wmem.id,
-                            "content": wmem.content,
-                            "slot": wmem.slot,
-                            "priority": wmem.priority,
-                            "created_at": wmem.created_at.isoformat(),
-                            "score": min(1.0, score),
-                        }
-                    )
-
-        results.sort(key=lambda x: x["score"], reverse=True)
+        results.sort(key=lambda item: item["score"], reverse=True)
         return results[:limit]
 
     def _compute_score(

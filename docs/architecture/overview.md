@@ -204,14 +204,98 @@ class ImportGraphEngine(IntegrityEngine):
 
 Feature flag: `CORTEX_NEW_AGENT_LOOP` (default: False) in Settings. When True, dispatch to the new streaming loop instead of the legacy Planner→Executor path.
 
+### Memory Context Protocol
+
+The Memory Context Protocol (MCP) is a unified, budget-aware system for assembling user context into LLM prompts. It replaces all ad-hoc prompt assembly with a single contract: **providers contribute context blocks → assembler budgets and orders them → single system prompt produced**.
+
+#### Core Components
+
+| Component | File | Purpose |
+|-----------|------|---------|
+| Protocol Contract | `backend/app/services/memory/protocol.py` | `ContextRequest`, `ContextBlock`, `ContextProvider`, `AssembledContext` |
+| Assembler | `backend/app/services/memory/assembly.py` | `ContextAssemblyService` — budget allocation, trimming, rendering |
+| Providers | `backend/app/services/memory/providers.py` | Profile, Preferences, Memories, PastConversations, RAG |
+| Hybrid Retriever | `backend/app/services/memory/retrieval.py` | Canonical hybrid LTM/semantic/episodic recall with RRF fusion |
+| Preference Learning | `backend/app/services/memory/preferences.py` | Inline regex learner + explicit API |
+| Extraction | `backend/app/services/memory/extraction.py` | LLM-based memory extraction from conversations |
+| Consolidation | `backend/app/services/memory/consolidation.py` | Deduplication, conflict resolution, decay, pruning |
+| Jobs | `backend/app/services/memory/jobs.py` | Periodic consolidation (600s) + backfill |
+
+#### Protocol Flow
+
+```
+ContextRequest → [Provider.run() async] → ContextBlock[] → ContextAssemblyService.build()
+                                                            ↓
+                                              Budget allocation by share
+                                              Trim at item boundaries
+                                              Drop lowest-priority blocks
+                                              Render: base + blocks + adaptation_instruction
+                                                            ↓
+                                                    AssembledContext
+```
+
+#### Provider Priority & Budget
+
+| Provider | Name | Priority | Chat | Agent | Budget Share | Min/Max Tokens |
+|----------|------|----------|------|-------|--------------|----------------|
+| Profile | `profile` | 10 | ✓ | ✓ | 6% | 80 / 400 |
+| Preferences | `preferences` | 20 | ✓ | ✓ | 8% | 120 / 600 |
+| Memories | `memories` | 30 | ✓ | ✓ | 15% | 300 / 1200 |
+| Past Conversations | `past_conversations` | 40 | ✓ | ✗ | 8% | 150 / 600 |
+| RAG | `rag` | 50 | ✓ | ✗ | 20% | 200 / 2500 |
+
+- **Purpose selection**: `chat` → all 5 providers; `agent` → profile/preferences/memories
+- **Budget formula**: `model_window - reserved_output - tool_overhead`
+- **Trimming**: At item/sentence boundaries; drop lowest-priority first
+- **Adaptation instruction**: Fixed text appended after all blocks
+
+#### Call Sites (All User-Facing LLM Paths)
+
+| Path | Protocol Purpose | Notes |
+|------|------------------|-------|
+| `POST /conversations/{id}/messages` (chat) | `chat` | Full 5 providers |
+| `agent_loop()` | `agent` | 3 providers (no RAG, no past_convs) |
+| `ExecutorAgent._execute_with_llm()` | `agent` | Uses agent's `model_id` |
+| `ExecutorAgent._execute_direct()` | `agent` | Falls back to protocol |
+| `POST /memory/search/answer` | `chat` | Code context in operational_prompt |
+
+**Internal specialized calls (NOT protocol):**
+- Title generation
+- Memory extraction
+- Conversation summarization
+- Planner/verifier/compactor internals
+
+#### Cross-Chat Recall
+
+After each assistant reply, background task:
+1. Indexes new messages since last summary (blocks of ~40 messages)
+2. LLM summarizes with strict JSON schema: `{title, summary, topics[]}`
+2. Persist to `conversation_summaries` table
+3. Embed `title + summary` → Qdrant `cortex_conversations` collection
+
+At chat time, `PastConversationsProvider` queries Qdrant with `conversation_id != current`, returns top 3.
+
+#### Preference Learning
+
+- **Inline** (per message): Regex extracts `style/explanation_depth`, `constraint/no_emoji`, etc.
+- **Explicit API**: `PUT /api/v1/memory/context/preferences` with `source="explicit"`, `confidence=1.0`
+
+#### Extraction & Consolidation
+
+- **Extraction** (post-reply): Newest 50 messages → LLM → routes by type (fact→LTM, style→preferences, event→episodic)
+- **Consolidation** (600s): Merge duplicates, resolve corrections/preferences, decay stale (×0.98 LTM, ×0.995 prefs), prune inactive <0.15 after 30d
+
+#### Degradation
+
+| Failure | Behavior |
+|---------|----------|
+| Provider exception | Logged WARNING, block dropped |
+| Qdrant unavailable | Vector providers return empty; keyword/core fallbacks |
+| LLM unavailable | Chat error; background tasks retry with backoff |
+
+---
+
 ### Task Queue (arq + Redis)
-
-- **Worker**: arq worker with Redis backend
-- **Tasks**: `embed_memory_task`, `scan_repo_task`, `bulk_embed_task`, `index_repo_task`, `build_graph_task`
-- **Cron**: Health check every 30 minutes
-- **Degradation**: If Redis is unavailable, tasks fail gracefully; core features still work
-
-### Vector Search (Qdrant)
 
 - **Collections**: `cortex_code` (file chunks), `cortex_docs` (admin-specified document paths)
 - **Vector size**: 768 (configurable via `EMBEDDING_DIM`)
@@ -224,6 +308,8 @@ Feature flag: `CORTEX_NEW_AGENT_LOOP` (default: False) in Settings. When True, d
 - **Fallback**: Ollama HTTP API (`/api/embeddings`)
 - **Last resort**: Deterministic mock (MD5 hash → normalized vector) — not semantically meaningful
 - **Caching**: `EmbeddingService.embed_with_cache()` checks `EmbeddingCache` table before computing
+- **Model choices**: each account picks a default chat model and a background model (Settings → Models); background work prefers the small model so it stays off the GPU the chat uses
+- **Background work**: indexing, embedding and graph jobs run their blocking work in worker threads, so the API stays responsive while a folder is indexed; memory extraction runs one job at a time (the LLM is the bottleneck) and a newer turn replaces a pending extraction for the same conversation; the frontend caches GETs for 5 s and pauses polling on hidden tabs
 
 ---
 
@@ -244,15 +330,17 @@ frontend/
 │   │   ├── auth/page.tsx           # Login page (animated entrance)
 │   │   ├── auth/register/          # Registration page
 │   │   ├── chat/                   # Conversations, streaming, code blocks
-│   │   ├── agents/                 # Agent management, chat, run history
-│   │   ├── cognition/              # Cognition dashboard
-│   │   ├── execution/              # Execution monitoring
+│   │   ├── agents/                 # Agent management, run history, metrics, feedback
+│   │   ├── cognition/              # Cognition dashboard, plan step execution
+│   │   ├── execution/              # Execution monitoring, workflow run/cancel
 │   │   ├── models/                 # Browse, download, compare, installed
 │   │   ├── awareness/              # System overview (device, env, health, project)
 │   │   │   ├── repos/              # Repository management
 │   │   │   ├── indexing/           # Indexing config, graph view
 │   │   │   └── context/            # Context and attention system
-│   │   ├── memory/                 # Knowledge graph, search, memory CRUD
+│   │   ├── memory/                 # Learned memory, preferences, knowledge entries,
+│   │   │                          # context preview, bulk re-embed
+│   │   ├── profile/                # Full profile + avatar upload
 │   │   ├── search/                 # Unified search
 │   │   ├── vault/                  # Encrypted document locker
 │   │   ├── privacy/                # Privacy overview dashboard
@@ -260,6 +348,7 @@ frontend/
 │   │   │   └── consent/            # Consent management
 │   │   ├── system/                 # System health monitoring
 │   │   ├── settings/               # User settings, profile
+│   │   ├── api/[...path]/          # Runtime proxy to the backend (survives port moves)
 │   │   ├── compare/                # Coming Soon — model comparison
 │   │   ├── marketplace/            # Coming Soon
 │   │   ├── notes/                  # Coming Soon
@@ -335,6 +424,12 @@ CortexMemory/
 ```
 
 Storage paths resolved via `storage_registries` table → `storage_root` pointer.
+
+**Indexed folders may live anywhere on the machine.** The storage root is where
+CORTEX keeps its own per-user data (vault, profile, exports). A repository the
+user names explicitly — from the Brain page or `POST /api/v1/awareness/repos` —
+can point at any existing directory; the path the user types is the path that
+gets indexed.
 
 ---
 

@@ -3,6 +3,8 @@
 import pytest
 from sqlalchemy.orm import Session
 
+from backend.app.models.awareness.repo_index import RepoIndex
+from backend.app.models.interaction.user import User
 from backend.app.services.intelligence.hybrid_retrieval import HybridRetrievalV2, RetrievalResult
 
 
@@ -12,7 +14,7 @@ def mock_retrieval(db_session: Session):
         "Mock",
         (),
         {
-            "embed_single": lambda s, t: [0.1] * 768,
+            "embed_single": lambda s, t, model=None: [0.1] * 768,
         },
     )()
     mock_vdb = type(
@@ -26,8 +28,8 @@ def mock_retrieval(db_session: Session):
         "Mock",
         (),
         {
-            "search_code": lambda s, q, repo_id=None, limit=20: [],
-            "search_documents": lambda s, q, doc_type=None, limit=20: [],
+            "search_code": lambda s, q, repo_id=None, limit=20, user_id=None: [],
+            "search_documents": lambda s, q, doc_type=None, limit=20, user_id=None: [],
         },
     )()
     return HybridRetrievalV2(db_session, embedding_service=mock_embedder, vector_db=mock_vdb, fulltext_search=mock_fts)
@@ -81,6 +83,47 @@ def test_result_key():
 
     r2 = RetrievalResult(content="x", source="vector", score=0.9, file_path="a.py")
     assert HybridRetrievalV2._result_key(r2) == "file_a.py"
+
+
+def test_authenticated_retrieval_scopes_code_to_owned_repositories(db_session: Session):
+    owner = User(username="hybrid-owner", full_name="Owner", hashed_password="hash")
+    other = User(username="hybrid-other", full_name="Other", hashed_password="hash")
+    db_session.add_all([owner, other])
+    db_session.flush()
+    owned_repo = RepoIndex(
+        user_id=owner.id,
+        repo_path="/private/hybrid-owned",
+        repo_name="hybrid-owned",
+    )
+    foreign_repo = RepoIndex(
+        user_id=other.id,
+        repo_path="/private/hybrid-foreign",
+        repo_name="hybrid-foreign",
+    )
+    db_session.add_all([owned_repo, foreign_repo])
+    db_session.commit()
+    code_calls = []
+
+    class _FullText:
+        def search_code(self, query, repo_id=None, limit=20, user_id=None):
+            code_calls.append((repo_id, user_id))
+            return []
+
+        def search_documents(self, query, doc_type=None, limit=20, user_id=None):
+            return []
+
+    embedder = type("Embedder", (), {"embed_single": lambda self, query: [0.1] * 768})()
+    vector_db = type("VectorDB", (), {"search": lambda self, *args, **kwargs: []})()
+    retrieval = HybridRetrievalV2(
+        db_session,
+        embedding_service=embedder,
+        vector_db=vector_db,
+        fulltext_search=_FullText(),
+    )
+
+    assert retrieval.retrieve("private code", user_id=owner.id, sources=["fulltext"]) == []
+    assert code_calls == [(owned_repo.id, owner.id)]
+    assert foreign_repo.id not in {repo_id for repo_id, _ in code_calls}
 
 
 def test_retrieve_empty(mock_retrieval: HybridRetrievalV2):

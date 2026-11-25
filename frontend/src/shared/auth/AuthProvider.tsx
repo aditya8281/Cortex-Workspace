@@ -10,7 +10,6 @@ import {
   type ReactNode,
 } from "react";
 import type { User } from "@/shared/types";
-import { getCsrfToken } from "@/shared/api/client";
 
 interface AuthContextType {
   user: User | null;
@@ -63,12 +62,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (res.ok) {
           const data = await res.json();
           setUser(data);
-          // Fire background catalog refresh on login (fire-and-forget)
-          fetch("/api/v1/models/refresh", {
-            method: "POST",
-            headers: { "X-CSRF-Token": getCsrfToken() },
-            credentials: "include",
-          }).catch(() => {});
+          // The model catalog is refreshed from the Models page on demand.
+          // Doing it here meant every page load kicked off a full scrape of
+          // the model library (hundreds of network calls) — slow, and it
+          // piled up whenever tabs were switched.
         } else {
           setUser(null);
         }
@@ -89,6 +86,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         method: "POST",
         credentials: "include",
       });
+    } catch {
+      // ignore
+    }
+    // Clear per-session UI state so the next login starts on the home page
+    // instead of wherever the previous session happened to be.
+    try {
+      sessionStorage.removeItem("cortex_active_conversation");
+      sessionStorage.removeItem("cortex_last_mode");
+      sessionStorage.removeItem("cortex_generating");
     } catch {
       // ignore
     }

@@ -44,14 +44,29 @@ class RAGPipeline:
         max_tokens: int = MAX_CONTEXT_TOKENS,
         max_results: int = MAX_CONTEXT_RESULTS,
         user_id: int | None = None,
+        repo_ids: list[int] | None = None,
     ) -> RAGContext:
-        results = self._retrieval.retrieve(
-            query=query,
-            repo_id=repo_id,
-            limit=max_results,
-            sources=["vector", "fulltext"],
-            user_id=user_id,
-        )
+        if repo_ids is None:
+            results = self._retrieval.retrieve(
+                query=query,
+                repo_id=repo_id,
+                limit=max_results,
+                sources=["vector", "fulltext"],
+                user_id=user_id,
+            )
+        else:
+            results = []
+            for scoped_repo_id in repo_ids:
+                results.extend(
+                    self._retrieval.retrieve(
+                        query=query,
+                        repo_id=scoped_repo_id,
+                        limit=max_results,
+                        sources=["vector", "fulltext"],
+                        user_id=user_id,
+                    )
+                )
+            results = sorted(results, key=lambda result: result.score, reverse=True)[:max_results]
 
         formatted_parts = []
         total_tokens = 0
@@ -86,42 +101,16 @@ class RAGPipeline:
             source_count=source_count,
         )
 
-    def build_messages(
-        self,
-        conversation_id: int,
-        user_message: str,
-        repo_id: int | None = None,
-        max_history_tokens: int = 28000,
-    ) -> list[dict]:
-        context = self.retrieve_context(user_message, repo_id)
-
-        history = self._conv_service.get_context_messages(conversation_id, max_tokens=max_history_tokens)
-
-        messages = []
-
-        system_parts = ["You are Cortex, a helpful AI assistant with access to the user's codebase and knowledge."]
-        if context.formatted_context:
-            system_parts.append(f"Relevant context from the codebase:\n\n{context.formatted_context}")
-            system_parts.append(
-                "\nUse this context to answer the user's question. "
-                "Cite sources using [1], [2], etc. when referencing specific files."
-            )
-
-        messages.append({"role": "system", "content": "\n\n".join(system_parts)})
-
-        for msg in history:  # type: ignore[attr-defined]
-            messages.append({"role": msg.role, "content": msg.content})
-
-        messages.append({"role": "user", "content": user_message})
-
-        return messages
-
     def consolidate(
         self,
         conversation_id: int,
         user_id: int | None = None,
     ) -> list[str]:
-        messages = self._conv_service.get_messages(conversation_id, limit=20)
+        messages = self._conv_service.get_messages(
+            conversation_id,
+            limit=20,
+            user_id=user_id,
+        )
         if len(messages) < 4:
             return []
 

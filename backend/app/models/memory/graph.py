@@ -30,7 +30,11 @@ class GraphNode(Base):
     metadata_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
-    chunk = relationship("CodeChunk", back_populates="graph_nodes")
+    # passive_deletes: the database cascades the delete. Without it the ORM
+    # nulls the child FK first — and chunk_id is NOT NULL, so deleting a
+    # chunk during a re-index raised a not-null violation and failed the
+    # whole indexing job.
+    chunk = relationship("CodeChunk", back_populates="graph_nodes", passive_deletes=True)
     repo = relationship("RepoIndex", back_populates="graph_nodes")
     outgoing_edges = relationship("GraphEdge", foreign_keys="GraphEdge.source_id", back_populates="source")
     incoming_edges = relationship("GraphEdge", foreign_keys="GraphEdge.target_id", back_populates="target")

@@ -89,12 +89,20 @@ class SemanticMemoryService:
         return memories, total
 
     def search_content(self, user_id: int, query: str, limit: int = 10) -> list[SemanticMemory]:
-        """Fulltext search across semantic memory content (ILIKE)."""
+        """Search semantic memory content.
+
+        Every word of the query must appear, but not necessarily next to each
+        other — a raw substring match missed multi-word natural queries.
+        """
+        terms = [term for term in query.split() if len(term) > 1]
+        filters = [SemanticMemory.content.ilike(f"%{term}%") for term in terms] or [
+            SemanticMemory.content.ilike(f"%{query}%")
+        ]
         return (
             self.db.query(SemanticMemory)
             .filter(
                 SemanticMemory.user_id == user_id,
-                SemanticMemory.content.ilike(f"%{query}%"),
+                *filters,
             )
             .order_by(
                 desc(SemanticMemory.confidence),

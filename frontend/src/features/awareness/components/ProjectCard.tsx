@@ -7,6 +7,7 @@ import { Input } from "@/shared/ui/Input";
 import { Badge } from "@/shared/ui/Badge";
 import { Skeleton } from "@/shared/ui/Skeleton";
 import { project, type ProjectInfo } from "@/features/awareness/api";
+import { useAuth } from "@/shared/auth/AuthProvider";
 
 // ── Skeleton ────────────────────────────────────────────────────────────────
 
@@ -47,32 +48,45 @@ function ConfigBadge({
 // ── Component ───────────────────────────────────────────────────────────────
 
 export function ProjectCard() {
+  const { user } = useAuth();
   const [data, setData] = useState<ProjectInfo | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [scanning, setScanning] = useState(false);
   const [path, setPath] = useState("");
 
   useEffect(() => {
+    // The scan endpoint requires a project path. Start from the user's own
+    // storage root so the card has something valid to show, and let the
+    // button rescan whatever path is typed in.
     let cancelled = false;
+    const initialPath = user?.storage_root;
+    if (!initialPath) return;
     project
-      .scan()
+      .scan(initialPath)
       .then((res) => {
-        if (!cancelled) setData(res);
+        if (!cancelled) {
+          setData(res);
+          setPath(initialPath);
+        }
       })
-      .catch((err) => {
-        if (!cancelled)
-          setError(err instanceof Error ? err.message : "Failed to load project info");
+      .catch(() => {
+        // Nothing scanned there yet — the user can type a path and scan.
       });
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [user?.storage_root]);
 
   const handleScan = async () => {
+    const target = path.trim();
+    if (!target) {
+      setError("Enter a project path to scan");
+      return;
+    }
     setScanning(true);
     setError(null);
     try {
-      const res = await project.scan();
+      const res = await project.scan(target);
       setData(res);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Scan failed");

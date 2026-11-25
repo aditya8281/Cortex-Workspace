@@ -70,14 +70,26 @@ A **protocol** (not a monolith): a fixed contract that context producers impleme
 ```python
 @dataclass(frozen=True)
 class ContextRequest:
-    db: Session
+    session_factory: Callable[[], Session]
     user_id: int
     user_message: str
     conversation_id: int | None
     repo_id: int | None
     model_context_window: int      # resolved from active model, fallback settings
-    budget_tokens: int              # total tokens available for context
+    reserved_output_tokens: int     # output + 10% context reserve
+    tool_overhead_tokens: int       # measured tool rules + per-iteration reserve
+    base_prompt: str                # base personality / agent identity
+    operational_prompt: str         # tool rules, focus guards, operational instructions
     purpose: str                    # "chat" | "agent" | "extraction"
+
+    @property
+    def budget_tokens(self) -> int:
+        return max(
+            0,
+            self.model_context_window
+            - self.reserved_output_tokens
+            - self.tool_overhead_tokens,
+        )
 
 @dataclass
 class ContextBlock:
@@ -86,7 +98,7 @@ class ContextBlock:
     text: str                       # rendered body
     tokens: int
     priority: int                   # lower number = kept longer when trimming
-    items: list[dict]               # citations: ids, scores, sources (debug + tests)
+    items: list[dict]               # retained citations: ids, scores, sources, rendered text
 
 @runtime_checkable
 class ContextProvider(Protocol):
@@ -113,6 +125,8 @@ Rules:
 
 Priority = trimming order. Lower priority is dropped first when the budget is exceeded.
 
+A provider registry owns default provider sets. `chat` uses profile, preferences, memories, past_conversations, and rag; `agent` uses profile, preferences, and memories. Adding a provider changes the registry only, never the chat call site.
+
 ### 2.3 Assembler — `backend/app/services/memory/assembly.py`
 
 ```python
@@ -135,8 +149,10 @@ Assembly steps:
 2. Compute per-provider allowance = `budget_tokens * share` (shares in §5), clamped by provider min/max.
 3. Trim blocks exceeding their allowance (truncate at block boundary, then sentence boundary).
 4. If total still exceeds budget, drop blocks from highest priority number upward, then trim the remainder.
-5. Render system prompt = base personality + blocks in priority order.
-6. Return budget report for observability and tests.
+5. Render system prompt = base personality + blocks in priority order + fixed adaptation instruction + operational prompt.
+6. Return budget report and only retained block/item metadata for observability, usage tracking, and tests.
+
+Providers receive a session factory and open their own session. The assembler never shares one SQLAlchemy session across concurrent provider tasks.
 
 ### 2.4 Integration points
 
@@ -181,7 +197,7 @@ Unique: `(conversation_id, message_from)`. Index: `(user_id, created_at desc)`.
 | is_active | bool | |
 | created_at / updated_at | timestamptz | |
 
-Unique: `(user_id, kind, key)`. Index: `(user_id, is_active, confidence desc)`.
+Unique: partial unique index on `(user_id, kind, key)` where `is_active = true`. Inactive superseded rows remain auditable until pruning. Index: `(user_id, is_active, confidence desc)`.
 
 ### 3.3 Qdrant collections
 
@@ -227,7 +243,7 @@ Stale memories (`last_seen_at` older than 90 days and confidence < 0.5) are excl
 
 ### 4.4 Degradation
 
-Qdrant unavailable → vector candidates empty, keyword + core still answer. Embedding service unavailable → same. Retrieval never fails the turn.
+Qdrant unavailable → vector candidates empty, keyword + core still answer. Embedding service unavailable → the protocol uses a strict embedding operation that raises instead of returning deterministic mock vectors; vector candidates are empty and keyword + core still answer. Retrieval never fails the turn.
 
 ---
 
@@ -235,26 +251,30 @@ Qdrant unavailable → vector candidates empty, keyword + core still answer. Emb
 
 ### 5.1 Budget allocation
 
-`budget_tokens = model_context_window - reserved_output - tool_overhead`
+`reserved_output_tokens = max(requested_max_tokens, settings.LLM_MAX_TOKENS, ceil(model_context_window * 0.10))`
+`tool_overhead_tokens = measured tool-rule tokens + (max_tool_iterations * per_iteration_reserve)`
+`budget_tokens = model_context_window - reserved_output_tokens - tool_overhead_tokens`
 
 `model_context_window` = active model context length when known (e.g. qwen3:8b ≈ 32768), else `settings.LLM_CONTEXT_SIZE` (8192).
 Resolution order: (1) context length of the model used for this turn, from `model_catalog` / provider model metadata when the model is known; (2) the running LLM provider's reported context window; (3) `settings.LLM_CONTEXT_SIZE`.
-`reserved_output` = `settings.LLM_MAX_TOKENS` (2048) or the requested max, whichever is larger.
 
-| Block | Share | Min | Max (tokens) |
-|-------|-------|-----|--------------|
+| Block | Share of `budget_tokens` | Min | Max (tokens) |
+|-------|-------------------------|-----|--------------|
 | profile | 6% | 80 | 400 |
 | preferences | 8% | 120 | 600 |
 | memories | 15% | 300 | 1200 |
 | past conversations | 8% | 150 | 600 |
 | rag | 20% | 200 | 2500 |
-| history | remainder | — | remainder |
-| output reserve | 10% | — | — |
+| history | remainder after base prompt, operational prompt, and provider blocks | — | remainder |
+
+The 10% output reserve is included in `reserved_output_tokens`, not a provider share.
 
 Rules:
 
+- Base personality, operational/tool instructions, provider blocks, and history all count toward the model-window limit.
 - No block may exceed its max; trim at block boundary, then sentence boundary.
-- If total exceeds budget, drop blocks from highest priority number upward; then trim history oldest-first.
+- If fixed prompts plus blocks exceed `budget_tokens`, drop blocks from highest priority number upward; then trim history oldest-first.
+- Minimums apply only when the remaining budget can satisfy them; minimums never force the total over budget.
 - History selection uses the **newest** messages (fixes D2): order DESC, take newest until budget, reverse back to chronological order.
 - Budget report returned in `AssembledContext` and exposed by the preview endpoint.
 
@@ -335,8 +355,8 @@ Triggered after the assistant reply via `asyncio.create_task` (never blocks the 
 Runs every 600 s in the existing periodic loop (`backend/app/main.py`).
 
 1. **Dedupe** — merge near-duplicate memories (same user, normalized key or similarity > 0.95): keep the higher-confidence row, fold `access_count`, soft-delete the other.
-2. **Conflict resolution** — same `(kind, key)` with different values → keep higher confidence, mark the loser inactive, record the winner's `source`.
-3. **Decay** — `confidence *= 0.98` per consolidation cycle for memories not reinforced in the last 14 days; preferences decay slower (`0.995`). Replaces the runaway `+0.01` reinforcement (D8): reinforcement drops to `+0.005` and only for memories actually used.
+2. **Conflict resolution** — same active preference `(kind, key)` with different values → keep the higher-confidence value, deactivate the losing row for audit, and record the winner's `source`. Fact conflicts are represented as explicit `correction` memories that supersede an exact normalized title; unrelated facts are not auto-merged.
+3. **Decay** — `confidence *= 0.98` at most once per day per row for memories not reinforced in the last 14 days; preferences decay slower (`0.995`). Replaces the runaway `+0.01` reinforcement (D8): reinforcement drops to `+0.005` and only for memories actually selected and rendered into a prompt. Usage updates filter by `user_id` and update the same access timestamp used for staleness/decay.
 4. **Prune** — inactive + confidence < 0.15 for > 30 days → hard delete (keeps prompt and retrieval clean).
 
 ### 6.4 Conversation indexing — `backend/app/services/memory/conversation_index.py`
@@ -437,11 +457,13 @@ All endpoints require auth and scope by `current_user.id`. Response models defin
 - Conflict: two contradictory facts → consolidation keeps one, supersedes the other.
 - Budget: full prompt stays under `model_context_window - reserved_output` for a 500-message conversation.
 
-### 12.3 End-to-end (real `qwen3:8b` via Ollama)
+### 12.3 End-to-end (real `qwen3:8b` via Ollama) — mandatory completion gate
 
 - Ask about a fact stated in a conversation from a previous session → answer contains the fact (not a generic guess).
 - Preference changes measurable output: concise vs in-depth answer length; project mention; no-emoji constraint.
 - Streaming unaffected: reply still streams, persists, and is retrievable afterwards.
+
+These checks are mandatory for completion. If Postgres, Qdrant, or Ollama is unavailable, the result is **not complete**; the missing live evidence must be reported and verified before acceptance.
 
 ### 12.4 Gates
 

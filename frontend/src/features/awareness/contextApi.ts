@@ -100,7 +100,7 @@ export const systemApi = {
 
   getRecent: (limit = 20) =>
     apiFetch<{ snapshots: SystemSnapshot[]; total: number }>(
-      `/system/recent?limit=${limit}`,
+      `/awareness/system/recent?limit=${limit}`,
     ),
 
   getAnomalies: (params?: { threshold_cpu?: number; threshold_memory?: number; threshold_disk?: number }) => {
@@ -110,7 +110,7 @@ export const systemApi = {
     if (params?.threshold_disk != null) qs.set("threshold_disk", String(params.threshold_disk));
     const query = qs.toString();
     return apiFetch<{ anomalies: Anomaly[] }>(
-      `/system/anomalies${query ? `?${query}` : ""}`,
+      `/awareness/system/anomalies${query ? `?${query}` : ""}`,
     );
   },
 };
@@ -125,19 +125,19 @@ export const attentionApi = {
     }),
 
   endSession: (id: number) =>
-    apiFetch<AttentionSession>(`/attention/session/${id}/end`, {
+    apiFetch<AttentionSession>(`/awareness/attention/session/${id}/end`, {
       method: "POST",
     }),
 
   focusSession: (id: number, focus_score: number) =>
-    apiFetch<AttentionSession>(`/attention/session/${id}/focus`, {
+    apiFetch<AttentionSession>(`/awareness/attention/session/${id}/focus`, {
       method: "POST",
       body: { focus_score },
     }),
 
   getSessions: (limit = 20) =>
     apiFetch<{ sessions: AttentionSession[]; total: number }>(
-      `/attention/sessions?limit=${limit}`,
+      `/awareness/attention/sessions?limit=${limit}`,
     ),
 
   getStats: () => apiFetch<AttentionStats>("/awareness/attention/stats"),
@@ -157,7 +157,7 @@ export const contextRulesApi = {
 
   list: (rule_type?: string) => {
     const qs = rule_type ? `?rule_type=${encodeURIComponent(rule_type)}` : "";
-    return apiFetch<ContextRule[]>(`/context/rules${qs}`);
+    return apiFetch<ContextRule[]>(`/awareness/context/rules${qs}`);
   },
 
   update: (
@@ -170,13 +170,13 @@ export const contextRulesApi = {
     if (data.enabled != null) qs.set("enabled", String(data.enabled));
     const query = qs.toString();
     return apiFetch<ContextRule>(
-      `/context/rules/${id}${query ? `?${query}` : ""}`,
+      `/awareness/context/rules/${id}${query ? `?${query}` : ""}`,
       { method: "PUT" },
     );
   },
 
   remove: (id: number) =>
-    apiFetch<void>(`/context/rules/${id}`, { method: "DELETE" }),
+    apiFetch<void>(`/awareness/context/rules/${id}`, { method: "DELETE" }),
 
   match: (context: Record<string, unknown>) =>
     apiFetch<{ matched_rules: ContextRule[] }>("/awareness/context/rules/match", {
@@ -189,10 +189,10 @@ export const contextRulesApi = {
 
 export const contextStateApi = {
   get: (key: string) =>
-    apiFetch<ContextState>(`/context/state/${encodeURIComponent(key)}`),
+    apiFetch<ContextState>(`/awareness/context/state/${encodeURIComponent(key)}`),
 
   upsert: (key: string, data: Record<string, unknown>) =>
-    apiFetch<ContextState>(`/context/state/${encodeURIComponent(key)}`, {
+    apiFetch<ContextState>(`/awareness/context/state/${encodeURIComponent(key)}`, {
       method: "PUT",
       body: data,
     }),
@@ -216,6 +216,6 @@ export const contextEventsApi = {
     if (params?.event_type) qs.set("event_type", params.event_type);
     if (params?.limit != null) qs.set("limit", String(params.limit));
     const query = qs.toString();
-    return apiFetch<ContextEvent[]>(`/context/events${query ? `?${query}` : ""}`);
+    return apiFetch<ContextEvent[]>(`/awareness/context/events${query ? `?${query}` : ""}`);
   },
 };

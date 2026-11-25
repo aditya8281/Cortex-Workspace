@@ -5,7 +5,9 @@ import { useAuth } from "@/shared/auth/AuthProvider";
 import { useRouter } from "next/navigation";
 import { BrainIcon, SearchIcon, DocumentIcon, CodeIcon, VaultIcon } from "@/shared/ui/icons";
 import { apiFetch } from "@/shared/api/client";
+import { FolderIndexManager } from "./FolderIndexManager";
 import { cn } from "@/shared/lib/utils";
+import { Button } from "@/shared/ui/Button";
 
 // ── Types ─────────────────────────────────────────────────────────────
 
@@ -151,16 +153,17 @@ export default function BrainPage() {
     setLoading(true);
     setError(null);
     try {
-      const [healthRes, statsRes, metricsRes] = await Promise.all([
-        fetch(`${API_BASE}/api/v1/memory/knowledge/health`, { credentials: "include" }),
-        fetch(`${API_BASE}/api/v1/memory/knowledge/stats`, { credentials: "include" }),
-        fetch(`${API_BASE}/api/v1/memory/knowledge/retrieval-metrics`, { credentials: "include" }),
+      // apiFetch caches GETs for a few seconds — switching back to this tab
+      // reuses the last result instead of three more round trips.
+      const [health, stats, metrics] = await Promise.all([
+        apiFetch<KnowledgeHealth>("/memory/knowledge/health"),
+        apiFetch<KnowledgeStats>("/memory/knowledge/stats"),
+        apiFetch<RetrievalMetrics>("/memory/knowledge/retrieval-metrics"),
       ]);
 
-      if (!healthRes.ok) throw new Error(`Health check failed: ${healthRes.status}`);
-      setHealth(await healthRes.json());
-      if (statsRes.ok) setStats(await statsRes.json());
-      if (metricsRes.ok) setMetrics(await metricsRes.json());
+      setHealth(health);
+      setStats(stats);
+      setMetrics(metrics);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load brain data");
     } finally {
@@ -204,27 +207,9 @@ export default function BrainPage() {
               Memory management, indexing, and knowledge graph
             </p>
           </div>
-          <button
-            onClick={handleSync}
-            disabled={syncing}
-            aria-label={isEmpty ? "Index knowledge base" : "Re-sync knowledge base"}
-            className={cn(
-              "flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-medium",
-              "bg-accent-red text-white",
-              "hover:bg-accent-red/90",
-              "disabled:opacity-50 disabled:cursor-not-allowed",
-              "motion-safe:transition-colors motion-safe:duration-150",
-            )}
-          >
-            <svg
-              width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5"
-              className={cn(syncing && "animate-spin")}
-            >
-              <path d="M2 8a6 6 0 0 1 11.4-3M14 8a6 6 0 0 1-11.4 3" strokeLinecap="round" />
-              <path d="M13.5 2v3h-3M2.5 14v-3h3" strokeLinecap="round" strokeLinejoin="round" />
-            </svg>
-            {syncing ? "Syncing…" : (isEmpty ? "Index Now" : "Re-sync")}
-          </button>
+          <Button size="sm" onClick={fetchAll}>
+            Refresh
+          </Button>
         </div>
 
         {/* Sync result */}
@@ -245,32 +230,20 @@ export default function BrainPage() {
           </div>
         )}
 
+        {/* Folder selection — the primary action on this page */}
+        <div className="mb-8">
+          <FolderIndexManager onChanged={fetchAll} />
+        </div>
+
         {loading ? (
           <LoadingSkeleton />
         ) : isEmpty ? (
-          /* Empty state */
-          <div className="flex flex-col items-center justify-center py-20 text-center">
-            <BrainIcon size={40} className="text-text-muted/20 mb-4" />
-            <p className="text-title font-semibold text-text-primary mb-1">No indexed data yet</p>
-            <p className="text-sm text-text-muted max-w-md mb-6">
-              Index files, documents, and code to build your knowledge base.
-              Start by scanning a repository or adding managed paths.
+          <div className="rounded-xl border border-border-subtle bg-bg-widget px-4 py-3">
+            <p className="text-xs text-text-muted">
+              Pick a folder above and Cortex will index everything inside it —
+              files, documents and code — then make it searchable and connect it
+              in the knowledge graph.
             </p>
-            <div className="flex gap-3">
-              <button
-                onClick={handleSync}
-                disabled={syncing}
-                aria-label="Scan repository for indexing"
-                className={cn(
-                  "flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-medium",
-                  "bg-accent-red text-white hover:bg-accent-red/90",
-                  "motion-safe:transition-colors motion-safe:duration-150",
-                )}
-              >
-                <DocumentIcon size={16} />
-                Scan Repository
-              </button>
-            </div>
           </div>
         ) : (
           <>

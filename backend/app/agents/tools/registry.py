@@ -21,6 +21,7 @@ from functools import wraps
 from typing import Any
 
 from backend.app.agents.tools.schemas import generate_schema
+from backend.app.core.config import settings
 
 logger = logging.getLogger(__name__)
 
@@ -112,6 +113,31 @@ class ToolRegistry:
         return len(self._tools)
 
 
+def _get_approval_config() -> dict[str, int]:
+    """Parse TOOLS_REQUIRING_APPROVAL config into a dict of tool_name -> 0|1."""
+    raw = settings.TOOLS_REQUIRING_APPROVAL or ""
+    result = {}
+    for pair in raw.split(","):
+        pair = pair.strip()
+        if not pair:
+            continue
+        if "=" in pair:
+            name, val = pair.split("=", 1)
+            try:
+                result[name.strip()] = int(val.strip())
+            except ValueError:
+                pass
+    return result
+
+
+_APPROVAL_CONFIG = _get_approval_config()
+
+
+def get_approval_requirement(tool_name: str) -> bool:
+    """Get approval requirement for a tool from dynamic config."""
+    return bool(_APPROVAL_CONFIG.get(tool_name, 0))
+
+
 # Module-level singleton registry
 _TOOL_REGISTRY = ToolRegistry()
 
@@ -125,7 +151,7 @@ def tool(
     name: str | None = None,
     description: str | None = None,
     *,
-    requires_approval: bool = False,
+    requires_approval: bool | None = None,
     category: str = "general",
     auto_schema: bool = True,
 ) -> Any:
@@ -138,6 +164,7 @@ def tool(
         name: Tool name (defaults to function name).
         description: Tool description (defaults to function docstring first line).
         requires_approval: If True, user must approve before execution.
+                           If None (default), uses dynamic config from TOOLS_REQUIRING_APPROVAL.
         category: Tool category for grouping (general, code, files, web, system).
         auto_schema: If True (default), generate JSON Schema from type hints.
 
@@ -148,6 +175,11 @@ def tool(
     def decorator(func: Any) -> Any:
         tool_name = name or func.__name__
         tool_desc = description or (func.__doc__ or "").split("\n\n")[0].strip() or f"Tool: {tool_name}"
+
+        # Determine approval requirement from dynamic config if not explicitly set
+        approval_required = requires_approval
+        if approval_required is None:
+            approval_required = get_approval_requirement(tool_name)
 
         # Generate schema
         schema: dict = {}
@@ -163,7 +195,7 @@ def tool(
             description=tool_desc,
             handler=func,
             schema=schema,
-            requires_approval=requires_approval,
+            requires_approval=approval_required,
             category=category,
         )
         _TOOL_REGISTRY.register(reg)

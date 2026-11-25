@@ -336,7 +336,19 @@ def search_files(
 ):
     """Search vault files by name."""
     vault_service._require_unlocked(current_user)
-    return vault_service.search_vault_files(db, current_user.id, body.query)
+    results = vault_service.search_vault_files(db, current_user.id, body.query)
+    # The response model is {"results": [...]}; the service returns a bare list.
+    return {
+        "results": [
+            {
+                "name": item.get("name"),
+                "path": item.get("path"),
+                "is_dir": item.get("is_dir", False),
+                "score": 1.0,
+            }
+            for item in results
+        ]
+    }
 
 
 @router.post("/files/export", response_model=VaultExportResponse)

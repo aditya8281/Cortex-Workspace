@@ -93,6 +93,7 @@ def test_search(mock_qdrant_cls):
         query=[0.1, 0.2, 0.3],
         limit=5,
         query_filter=None,
+        score_threshold=None,
     )
     assert results == [
         {"id": 1, "score": 0.95, "payload": {"text": "doc1"}},

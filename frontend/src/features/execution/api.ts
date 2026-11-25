@@ -83,32 +83,32 @@ export const tools = {
     if (options?.confirmed !== undefined) qs.set("confirmed", String(options.confirmed));
     const qsStr = qs.toString();
     return apiFetch<ToolExecution>(
-      `/execution/tools/execute${qsStr ? `?${qsStr}` : ""}`,
+      `/tools/execute${qsStr ? `?${qsStr}` : ""}`,
       { method: "POST", body: { tool_name: toolName, parameters: parameters || {} } },
     );
   },
 
   executeWithRetry: (toolName: string, parameters?: Record<string, unknown>, maxRetries: number = 3) =>
     apiFetch<ToolExecution>(
-      `/execution/tools/execute-with-retry?max_retries=${maxRetries}`,
+      `/tools/execute-with-retry?max_retries=${maxRetries}`,
       { method: "POST", body: { tool_name: toolName, parameters: parameters || {} } },
     ),
 
   list: (category?: string) =>
-    apiFetch<ToolInfo[]>(`/execution/tools/list${category ? `?category=${category}` : ""}`),
+    apiFetch<ToolInfo[]>(`/tools/list${category ? `?category=${category}` : ""}`),
 
   getStats: () =>
-    apiFetch<ExecutionStats>("/execution/tools/stats"),
+    apiFetch<ExecutionStats>("/tools/stats"),
 
   getExecution: (executionId: number) =>
-    apiFetch<ToolExecution>(`/execution/tools/${executionId}`),
+    apiFetch<ToolExecution>(`/tools/${executionId}`),
 };
 
 // ── Workflows ──────────────────────────────────────────────────────────────
 
 export const workflows = {
   create: (name: string, steps: WorkflowStep[], description?: string) =>
-    apiFetch<Workflow>("/execution/workflows/create", {
+    apiFetch<Workflow>("/workflows/create", {
       method: "POST",
       body: { name, steps, description: description || null },
     }),
@@ -117,21 +117,21 @@ export const workflows = {
     const qs = new URLSearchParams();
     if (params?.status) qs.set("status", params.status);
     if (params?.limit) qs.set("limit", String(params.limit));
-    return apiFetch<Workflow[]>(`/execution/workflows/list?${qs}`);
+    return apiFetch<Workflow[]>(`/workflows/list?${qs}`);
   },
 
   get: (workflowId: number) =>
-    apiFetch<Workflow>(`/execution/workflows/${workflowId}`),
+    apiFetch<Workflow>(`/workflows/${workflowId}`),
 
   run: (workflowId: number) =>
-    apiFetch<Workflow>(`/execution/workflows/${workflowId}/run`, { method: "POST" }),
+    apiFetch<Workflow>(`/workflows/${workflowId}/run`, { method: "POST" }),
 
   cancel: (workflowId: number) =>
-    apiFetch<Workflow>(`/execution/workflows/${workflowId}/cancel`, { method: "POST" }),
+    apiFetch<Workflow>(`/workflows/${workflowId}/cancel`, { method: "POST" }),
 
   duplicate: (workflowId: number, newName: string) =>
     apiFetch<Workflow>(
-      `/execution/workflows/${workflowId}/duplicate?new_name=${encodeURIComponent(newName)}`,
+      `/workflows/${workflowId}/duplicate?new_name=${encodeURIComponent(newName)}`,
       { method: "POST" },
     ),
 };

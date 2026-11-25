@@ -86,6 +86,7 @@ function PlanningSection() {
   const [plans, setPlans] = useState<TaskPlan[]>([]);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
+  const [busyStep, setBusyStep] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const fetchPlans = useCallback(async () => {
@@ -124,6 +125,48 @@ function PlanningSection() {
     [goal],
   );
 
+  const handleExecuteStep = useCallback(
+    async (plan: TaskPlan, stepIndex: number) => {
+      setBusyStep(stepIndex);
+      setError(null);
+      try {
+        const updated = await planning.executeStep(plan.id, stepIndex);
+        setPlans((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
+      } catch (e) {
+        setError(e instanceof Error ? e.message : "Failed to execute step");
+      } finally {
+        setBusyStep(null);
+      }
+    },
+    [],
+  );
+
+  const handleSkipStep = useCallback(
+    async (plan: TaskPlan, stepIndex: number) => {
+      setBusyStep(stepIndex);
+      setError(null);
+      try {
+        const updated = await planning.skipStep(plan.id, stepIndex);
+        setPlans((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
+      } catch (e) {
+        setError(e instanceof Error ? e.message : "Failed to skip step");
+      } finally {
+        setBusyStep(null);
+      }
+    },
+    [],
+  );
+
+  const handleCancelPlan = useCallback(async (plan: TaskPlan) => {
+    setError(null);
+    try {
+      const updated = await planning.cancelPlan(plan.id);
+      setPlans((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to cancel plan");
+    }
+  }, []);
+
   return (
     <div className="space-y-4">
       <form onSubmit={handleCreate} className="flex gap-3">
@@ -154,7 +197,14 @@ function PlanningSection() {
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {plans.map((plan) => (
-            <TaskPlanCard key={plan.id} plan={plan} />
+            <TaskPlanCard
+              key={plan.id}
+              plan={plan}
+              busyStep={busyStep}
+              onExecuteStep={handleExecuteStep}
+              onSkipStep={handleSkipStep}
+              onCancelPlan={handleCancelPlan}
+            />
           ))}
         </div>
       )}

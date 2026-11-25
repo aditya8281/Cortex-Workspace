@@ -4,6 +4,7 @@ import asyncio
 import logging
 
 from backend.app.agents.token_counter import count_message_tokens, count_tokens
+from backend.app.core.config import settings
 from backend.app.services.intelligence.llm.llama_cpp import LlamaCppProvider
 from backend.app.services.intelligence.llm.ollama import OllamaProvider
 from backend.app.services.intelligence.llm.provider import LLMMessage, LLMModelInfo, LLMProvider, LLMResponse
@@ -28,7 +29,7 @@ class LLMManager:
         self,
         llama_model_path: str | None = None,
         ollama_url: str | None = None,
-        n_ctx: int = 8192,
+        n_ctx: int = 16384,
         n_gpu_layers: int = 0,
         n_threads: int = 8,
         n_batch: int = 2048,
@@ -71,6 +72,112 @@ class LLMManager:
                 logger.info("Active LLM provider: %s", p.provider_name())  # type: ignore[attr-defined]
                 return p
         raise RuntimeError("No LLM provider available. Install llama-cpp-python or start Ollama.")
+
+    async def resolve_model_id(self, model: str | None = None) -> str | None:
+        """Resolve aliases to a concrete provider model identifier."""
+        if model and model.casefold() not in {"local", "default"}:
+            return model
+        try:
+            provider = await self._get_active()
+        except Exception:
+            return None
+        return await provider.default_model()
+
+    async def resolve_context_window(self, model: str | None = None, db=None) -> int:
+        """Resolve model context length from the provider, then catalog, then fallback.
+
+        The provider reports the model's live capability. The catalog holds
+        family-level defaults scraped from a model library, which can be far
+        smaller than the real window (qwen3:8b: 4096 in the catalog vs 40960
+        reported by Ollama). A wrong window collapses the chat budget and
+        silently drops the whole system prompt.
+        """
+        provider_window: int | None = None
+        try:
+            provider = await self._get_active()
+            reported = await provider.context_window(model)
+            if reported and reported > 0:
+                provider_window = int(reported)
+        except Exception as exc:
+            logger.debug("Provider context lookup failed for %s: %s", model, exc)
+
+        catalog_window = self._catalog_context_window(model, db)
+        if provider_window is not None and catalog_window is not None:
+            return max(provider_window, catalog_window)
+        if provider_window is not None:
+            return provider_window
+        if catalog_window is not None:
+            return catalog_window
+
+        fallback = int(settings.LLM_CONTEXT_SIZE)
+        return fallback if fallback > 0 else 8192
+
+    @staticmethod
+    def _catalog_context_window(model: str | None, db) -> int | None:
+        """Return context metadata for an exact model or exact model family."""
+        if db is None or not model:
+            return None
+
+        identifiers = [model]
+        family = model.split(":", 1)[0]
+        if family and family not in identifiers:
+            identifiers.append(family)
+
+        try:
+            from sqlalchemy import or_
+
+            from backend.app.models.intelligence.model_catalog import ModelCatalog, ProviderModel
+
+            catalog_rows = (
+                db.query(ModelCatalog)
+                .filter(
+                    or_(
+                        ModelCatalog.model_id.in_(identifiers),
+                        ModelCatalog.family.in_(identifiers),
+                    )
+                )
+                .all()
+            )
+            for identifier in identifiers:
+                for row in catalog_rows:
+                    if row.model_id != identifier:
+                        continue
+                    length = row.context_length_default or row.context_length_max
+                    if length and int(length) > 0:
+                        return int(length)
+            for identifier in identifiers:
+                for row in catalog_rows:
+                    if row.family != identifier:
+                        continue
+                    length = row.context_length_default or row.context_length_max
+                    if length and int(length) > 0:
+                        return int(length)
+
+            provider_rows = (
+                db.query(ProviderModel)
+                .filter(
+                    or_(
+                        ProviderModel.provider_model_id.in_(identifiers),
+                        ProviderModel.family.in_(identifiers),
+                    )
+                )
+                .all()
+            )
+            for identifier in identifiers:
+                for row in provider_rows:
+                    if row.provider_model_id != identifier:
+                        continue
+                    if row.context_length and int(row.context_length) > 0:
+                        return int(row.context_length)
+            for identifier in identifiers:
+                for row in provider_rows:
+                    if row.family != identifier:
+                        continue
+                    if row.context_length and int(row.context_length) > 0:
+                        return int(row.context_length)
+        except Exception as exc:
+            logger.debug("Model catalog context lookup failed for %s: %s", model, exc)
+        return None
 
     @staticmethod
     def _is_retryable(exc: Exception) -> bool:

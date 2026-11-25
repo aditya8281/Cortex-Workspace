@@ -47,11 +47,19 @@ export interface LLMMetrics {
 // ── Endpoints ──────────────────────────────────────────────────────────────
 
 export const systemApi = {
-  getMetrics: () => apiFetch<SystemMetrics>("/system/metrics"),
+  getMetrics: () => apiFetch<SystemMetrics>("/system/metrics", { noCache: true }),
+
+  /** Liveness probe — the process answers. */
+  getLiveness: () => apiFetch<{ status: string }>("/health/live", { noCache: true }),
+
+  /** Readiness probe — the database is reachable. 503 when it is not. */
+  getReadiness: () =>
+    apiFetch<{ status: string; database: boolean }>("/health/ready", { noCache: true }),
 
   getLogs: (limit = 50) =>
     apiFetch<{ logs: Record<string, any>[]; total: number }>(
       `/system/logs?limit=${limit}`,
+      { noCache: true },
     ),
 
   getLLMHealth: () => apiFetch<LLMHealth>("/models/health"),

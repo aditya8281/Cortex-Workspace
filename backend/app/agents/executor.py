@@ -19,6 +19,11 @@ from backend.app.agents.tool_defs import (
     TOOL_REGISTRY,
     requires_approval,
 )
+from backend.app.db.session import SessionLocal
+from backend.app.services.intelligence.llm.manager import llm_manager
+from backend.app.services.memory.assembly import ContextAssemblyService
+from backend.app.services.memory.protocol import ContextRequest
+from backend.app.services.memory.providers import build_default_providers
 
 logger = logging.getLogger(__name__)
 
@@ -120,8 +125,38 @@ class ExecutorAgent(BaseAgent):
 
     async def _execute_with_llm(self, task: str, context: dict | None = None) -> str:
         """Use LLM with tool calling to execute a task."""
+        # Build protocol context for agent purpose
+        try:
+            assembler = ContextAssemblyService(build_default_providers("agent"))
+            user_id = getattr(self._agent, "user_id", None) if self._agent else None
+            model_id = getattr(self._agent, "model_id", None) if self._agent else None
+
+            if user_id:
+                resolved_model = await llm_manager.resolve_model_id(model_id)
+                model_context_window = await llm_manager.resolve_context_window(resolved_model)
+
+                context_request = ContextRequest(
+                    session_factory=SessionLocal,
+                    user_id=user_id,
+                    user_message=task,
+                    conversation_id=None,
+                    model_context_window=model_context_window,
+                    reserved_output_tokens=max(2048, int(model_context_window * 0.10)),
+                    tool_overhead_tokens=0,
+                    base_prompt=self.system_prompt,
+                    operational_prompt="",
+                    purpose="agent",
+                )
+                assembled = await assembler.build(context_request)
+                system_prompt = assembled.system_prompt
+            else:
+                system_prompt = self.system_prompt
+        except Exception as exc:
+            logger.warning("Protocol context assembly failed, using fallback: %s", exc)
+            system_prompt = self.system_prompt
+
         messages: list[dict[str, Any]] = [
-            {"role": "system", "content": self.system_prompt},
+            {"role": "system", "content": system_prompt},
             {"role": "user", "content": task},
         ]
 
@@ -184,10 +219,36 @@ class ExecutorAgent(BaseAgent):
     async def _execute_direct(self, task: str, context: dict | None = None) -> str:
         """Execute task using LLM for real reasoning (with keyword fallback)."""
         try:
-            from backend.app.services.intelligence.llm.manager import llm_manager
             from backend.app.services.intelligence.llm.provider import LLMMessage
 
-            system_prompt = self._build_system_prompt(context)
+            # Build protocol context for agent purpose
+            system_prompt = self.system_prompt
+            try:
+                assembler = ContextAssemblyService(build_default_providers("agent"))
+                user_id = getattr(self._agent, "user_id", None) if self._agent else None
+                model_id = getattr(self._agent, "model_id", None) if self._agent else None
+
+                if user_id:
+                    resolved_model = await llm_manager.resolve_model_id(model_id)
+                    model_context_window = await llm_manager.resolve_context_window(resolved_model)
+
+                    context_request = ContextRequest(
+                        session_factory=SessionLocal,
+                        user_id=user_id,
+                        user_message=task,
+                        conversation_id=None,
+                        model_context_window=model_context_window,
+                        reserved_output_tokens=max(2048, int(model_context_window * 0.10)),
+                        tool_overhead_tokens=0,
+                        base_prompt=self.system_prompt,
+                        operational_prompt="",
+                        purpose="agent",
+                    )
+                    assembled = await assembler.build(context_request)
+                    system_prompt = assembled.system_prompt
+            except Exception as exc:
+                logger.warning("Protocol context assembly failed, using fallback: %s", exc)
+
             messages = [
                 LLMMessage(role="system", content=system_prompt),
                 LLMMessage(role="user", content=task),

@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
+from typing import Any
 
 from sqlalchemy.orm import Session
 
 from backend.app.core.circuit_breaker import qdrant_circuit_breaker
+from backend.app.core.config import settings
 from backend.app.core.vector_db import VectorDB, get_vector_db
+from backend.app.models.awareness.repo_index import RepoIndex
 from backend.app.services.intelligence.embedding_service import EmbeddingService, get_embedding_service
 from backend.app.services.intelligence.fulltext import FullTextSearch, get_fulltext_search
 
@@ -62,16 +65,40 @@ class HybridRetrievalV2:
         node_type: str | None = None,
         language: str | None = None,
         user_id: int | None = None,
+        content_types: list[str] | None = None,
     ) -> list[RetrievalResult]:
+        """Search the user's indexed content.
+
+        *content_types* narrows the search to "code" and/or "documents" so the
+        UI can offer real scopes instead of decorative ones.
+        """
         if sources is None:
             sources = ["vector", "fulltext"]
+        if content_types is None:
+            content_types = ["code", "documents"]
+
+        repo_scope = self._repo_scope(repo_id=repo_id, user_id=user_id)
+        if repo_scope == []:
+            return []
 
         all_results: dict[str, list[RetrievalResult]] = {}
 
         if "vector" in sources:
-            all_results["vector"] = self._vector_search(query, repo_id, limit * 3, user_id=user_id)
+            all_results["vector"] = self._vector_search(
+                query,
+                repo_scope,
+                limit * 3,
+                user_id=user_id,
+                content_types=content_types,
+            )
         if "fulltext" in sources:
-            all_results["fulltext"] = self._fulltext_search(query, repo_id, limit * 3)
+            all_results["fulltext"] = self._fulltext_search(
+                query,
+                repo_scope,
+                limit * 3,
+                user_id=user_id,
+                content_types=content_types,
+            )
         if "graph" in sources:
             all_results["graph"] = self._graph_search(query, limit)
 
@@ -80,30 +107,71 @@ class HybridRetrievalV2:
         diverse = self._mmr_rerank(deduped, limit, diversity_penalty)
         return diverse
 
+    def _repo_scope(self, repo_id: int | None, user_id: int | None) -> list[int] | None:
+        """Resolve repository scope, enforcing ownership for authenticated retrieval."""
+        if user_id is None:
+            return [repo_id] if repo_id is not None else None
+
+        owned_repo_ids = [
+            repo_id
+            for (repo_id,) in self._db.query(RepoIndex.id)
+            .filter(RepoIndex.user_id == user_id)
+            .order_by(RepoIndex.id)
+            .all()
+        ]
+        if repo_id is not None:
+            return [repo_id] if repo_id in owned_repo_ids else []
+        return owned_repo_ids
+
     def _vector_search(
-        self, query: str, repo_id: int | None, limit: int, user_id: int | None = None
+        self,
+        query: str,
+        repo_scope: list[int] | None,
+        limit: int,
+        user_id: int | None = None,
+        content_types: list[str] | None = None,
     ) -> list[RetrievalResult]:
         if not qdrant_circuit_breaker.allow_request():
             logger.warning("Qdrant circuit breaker is OPEN — skipping vector search")
             return []
 
-        query_vector = self._embedder.embed_single(query)
+        # Use the embedding model this user's data was indexed with, so the
+        # query vector lives in the same space.
+        embedding_model = None
+        if user_id is not None:
+            from backend.app.services.intelligence.embedding_service import (
+                resolve_user_embedding_model,
+            )
+
+            embedding_model = resolve_user_embedding_model(self._db, user_id)
+        query_vector = self._embedder.embed_single(query, model=embedding_model)
         results = []
 
-        # System-level brain collections — no user isolation needed.
-        # cortex_code: code embeddings (shared knowledge).
-        # cortex_docs: document embeddings (PDFs, docs, admin-specified paths).
-        for collection in [CODE_COLLECTION, DOCS_COLLECTION]:
-            try:
-                filter_payload = {}
-                if repo_id and collection == CODE_COLLECTION:
-                    filter_payload["repo_id"] = repo_id
+        # Authenticated code retrieval must target owned repositories only.
+        # ``None`` preserves the legacy unscoped behavior for callers without a user.
+        types = content_types or ["code", "documents"]
+        searches: list[tuple[str, dict[str, Any] | None]] = []
+        if "code" in types:
+            code_repo_ids = repo_scope if repo_scope is not None else [None]
+            searches.extend(
+                (CODE_COLLECTION, {"repo_id": repo_id} if repo_id is not None else None) for repo_id in code_repo_ids
+            )
+        if "documents" in types:
+            # Documents live in their own collection and are scoped by owner.
+            searches.append((DOCS_COLLECTION, {"user_id": user_id} if user_id is not None else None))
 
+        for collection, filter_payload in searches:
+            try:
                 hits = self._vector_db.search(
                     collection,
                     query_vector,
                     limit=limit,
-                    filter_payload=filter_payload if filter_payload else None,
+                    filter_payload=filter_payload,
+                    # Drop weak matches before they enter the candidate pool.
+                    # Without a floor, every query returned the same handful of
+                    # documents (RRF ranks 1/61, 1/62 …) and the agent cited
+                    # them as sources for unrelated questions.
+                    score_threshold=settings.RAG_MIN_VECTOR_SCORE,
                 )
 
                 for hit in hits:
@@ -130,23 +198,40 @@ class HybridRetrievalV2:
 
         return results
 
-    def _fulltext_search(self, query: str, repo_id: int | None, limit: int) -> list[RetrievalResult]:
+    def _fulltext_search(
+        self,
+        query: str,
+        repo_scope: list[int] | None,
+        limit: int,
+        user_id: int | None = None,
+        content_types: list[str] | None = None,
+    ) -> list[RetrievalResult]:
         results = []
+        types = content_types or ["code", "documents"]
 
-        code_results = self._fulltext.search_code(query, repo_id=repo_id, limit=limit)
-        for r in code_results:
-            results.append(
-                RetrievalResult(
-                    content=r.content,
-                    source="fulltext",
-                    score=min(1.0, r.rank),
-                    file_path=r.file_path,
-                    chunk_id=r.chunk_id,
-                    language=r.language,
-                )
+        code_repo_ids = repo_scope if repo_scope is not None else [None]
+        for repo_id in code_repo_ids if "code" in types else []:
+            code_results = self._fulltext.search_code(
+                query,
+                repo_id=repo_id,
+                limit=limit,
+                user_id=user_id,
             )
+            for r in code_results:
+                results.append(
+                    RetrievalResult(
+                        content=r.content,
+                        source="fulltext",
+                        score=min(1.0, r.rank),
+                        file_path=r.file_path,
+                        chunk_id=r.chunk_id,
+                        language=r.language,
+                    )
+                )
 
-        doc_results = self._fulltext.search_documents(query, limit=limit)
+        doc_results = (
+            self._fulltext.search_documents(query, limit=limit, user_id=user_id) if "documents" in types else []
+        )
         for r in doc_results:
             results.append(
                 RetrievalResult(
@@ -206,11 +291,16 @@ class HybridRetrievalV2:
     ) -> list[RetrievalResult]:
         doc_scores: dict[str, float] = {}
         doc_results: dict[str, RetrievalResult] = {}
+        # Keep the strongest raw relevance per document so the reported score
+        # means something. The RRF value alone is only a rank position
+        # (1/61, 1/62 …) and looked like "0.016 = 1.6% relevant".
+        raw_relevance: dict[str, float] = {}
 
         for _source_name, results in source_results.items():
             for rank, result in enumerate(results):
                 key = self._result_key(result)
                 rrf_score = 1.0 / (K_RRF + rank + 1)
+                raw_relevance[key] = max(raw_relevance.get(key, 0.0), float(result.score or 0.0))
 
                 if key in doc_scores:
                     doc_scores[key] += rrf_score
@@ -221,9 +311,15 @@ class HybridRetrievalV2:
         sorted_keys = sorted(doc_scores.keys(), key=lambda k: doc_scores[k], reverse=True)
 
         merged = []
+        top_score = doc_scores[sorted_keys[0]] if sorted_keys else 0.0
         for key in sorted_keys[:limit]:
             result = doc_results[key]
-            result.score = doc_scores[key]
+            relevance = raw_relevance.get(key, 0.0)
+            if top_score:
+                # Rank (relative RRF) x how well the document actually matched.
+                result.score = round((doc_scores[key] / top_score) * relevance, 6)
+            else:
+                result.score = 0.0
             merged.append(result)
 
         return merged

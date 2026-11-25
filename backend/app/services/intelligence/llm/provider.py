@@ -35,6 +35,14 @@ class LLMProvider(ABC):
         """List available models."""
         ...
 
+    async def context_window(self, model: str | None = None) -> int | None:
+        """Return provider-reported context length for a model, when known."""
+        return None
+
+    async def default_model(self) -> str | None:
+        """Return provider's concrete default model identifier, when known."""
+        return None
+
 
 @dataclass
 class LLMMessage:

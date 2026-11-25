@@ -4,7 +4,6 @@ import "./globals.css";
 import { AuthProvider } from "@/shared/auth/AuthProvider";
 import { MetricsProvider } from "@/shared/ws/MetricsProvider";
 import { ToastProvider } from "@/shared/ui/Toast";
-import { ModeStackProvider } from "@/shared/layout/ModeStack";
 
 const geist = Geist({
   subsets: ["latin"],
@@ -32,9 +31,7 @@ export default function RootLayout({
         <AuthProvider>
           <MetricsProvider>
             <ToastProvider>
-              <ModeStackProvider>
-                {children}
-              </ModeStackProvider>
+              {children}
             </ToastProvider>
           </MetricsProvider>
         </AuthProvider>

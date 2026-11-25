@@ -37,6 +37,7 @@ The goal is to transform a computer from a tool you operate into a companion tha
 | Auth + Vault | Production-quality — JWT + Argon2, Fernet encryption, secure password cache, CSRF double-submit |
 | Agent System | Agent loop, run manager, stall detection, verifier, compactor, policy engine |
 | Memory System | Episodic, semantic, working memory with graph relationships and search |
+| Memory Context Protocol | Unified budget-aware context assembly (profile/preferences/memories/past_convs/RAG), cross-chat recall, preference learning |
 | Intelligence | Model catalog, providers, variants, benchmarks, recommendation engine |
 | LLM Integration | llama.cpp + Ollama with provider abstraction |
 | Awareness | Device detection, file tracking, project detection, repo analysis, health monitoring, context & attention |

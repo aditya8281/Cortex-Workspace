@@ -16,8 +16,8 @@ def indexer(db_session: Session):
         "MockEmbedder",
         (),
         {
-            "embed_batch": lambda self, texts: [[0.1] * 768 for _ in texts],
-            "embed_single": lambda self, text: [0.1] * 768,
+            "embed_batch": lambda self, texts, model=None: [[0.1] * 768 for _ in texts],
+            "embed_single": lambda self, text, model=None: [0.1] * 768,
             "compute_embedding_id": lambda self, text: "test_id_" + text[:8],
         },
     )()

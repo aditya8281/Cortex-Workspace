@@ -7,7 +7,8 @@ fall back to no-op / empty results instead of crashing.
 from __future__ import annotations
 
 import logging
-from uuid import UUID
+from typing import Any
+from uuid import NAMESPACE_URL, UUID, uuid5
 
 from qdrant_client import QdrantClient
 from qdrant_client.http import models
@@ -21,6 +22,27 @@ logger = logging.getLogger(__name__)
 VECTOR_SIZE = settings.EMBEDDING_DIM
 
 PointId = int | str | UUID
+
+
+def _coerce_point_id(value: object) -> int | UUID:
+    """Coerce legacy string IDs to deterministic Qdrant-compatible IDs."""
+    if isinstance(value, bool):
+        return uuid5(NAMESPACE_URL, str(value))
+    if isinstance(value, int) and value >= 0:
+        return value
+    if isinstance(value, UUID):
+        return value
+    if isinstance(value, str):
+        try:
+            return UUID(value)
+        except ValueError:
+            pass
+        try:
+            parsed = int(value)
+        except ValueError:
+            return uuid5(NAMESPACE_URL, value)
+        return parsed if parsed >= 0 else uuid5(NAMESPACE_URL, value)
+    return uuid5(NAMESPACE_URL, str(value))
 
 
 class VectorDB:
@@ -47,8 +69,8 @@ class VectorDB:
 
     def _connect(self) -> bool:
         """Try to connect to Qdrant. Returns True if successful."""
-        if not qdrant_circuit_breaker.allow_request():
-            self._available = False
+        # Fresh instances may probe once; breaker gates retries of a known-down client.
+        if self._available is False and not qdrant_circuit_breaker.allow_request():
             return False
 
         try:
@@ -101,11 +123,11 @@ class VectorDB:
             return None
         return self._client
 
-    def upsert(self, collection: str, points: list[dict]) -> None:
+    def upsert(self, collection: str, points: list[dict]) -> bool:
         client = self._require_client()
         if client is None:
             logger.debug("Qdrant unavailable — skipping upsert to '%s'", collection)
-            return
+            return False
         try:
             if not client.collection_exists(collection):
                 client.create_collection(
@@ -114,7 +136,7 @@ class VectorDB:
                 )
             qdrant_points = [
                 models.PointStruct(
-                    id=p["id"] if isinstance(p.get("id"), (int, str, UUID)) else str(p.get("id", "")),
+                    id=_coerce_point_id(p.get("id")),
                     vector=(p["vector"] if isinstance(p.get("vector"), (list, dict)) else []),
                     payload=p.get("payload", {}),
                 )
@@ -122,10 +144,12 @@ class VectorDB:
             ]
             client.upsert(collection_name=collection, points=qdrant_points)
             qdrant_circuit_breaker.record_success()
+            return True
         except Exception as e:
             logger.error("Qdrant upsert failed: %s", e)
             self._available = False
             qdrant_circuit_breaker.record_failure()
+            return False
 
     def search(
         self,
@@ -133,6 +157,8 @@ class VectorDB:
         query: list[float],
         limit: int = 10,
         filter_payload: dict | None = None,
+        exclude_payload: dict | None = None,
+        score_threshold: float | None = None,
     ) -> list[dict]:
         client = self._require_client()
         if client is None:
@@ -142,16 +168,33 @@ class VectorDB:
             if not client.collection_exists(collection):
                 return []
 
-            query_filter = None
+            must_conditions: list[Any] = []
+            must_not_conditions: list[Any] = []
             if filter_payload:
-                conditions = [FieldCondition(key=k, match=MatchValue(value=v)) for k, v in filter_payload.items()]
-                query_filter = Filter(must=list(conditions))
+                must_conditions = [
+                    FieldCondition(key=key, match=MatchValue(value=value)) for key, value in filter_payload.items()
+                ]
+            if exclude_payload:
+                must_not_conditions = [
+                    FieldCondition(
+                        key=key,
+                        match=MatchValue(value=value),
+                    )
+                    for key, value in exclude_payload.items()
+                ]
+            query_filter = None
+            if must_conditions or must_not_conditions:
+                query_filter = Filter(
+                    must=must_conditions,
+                    must_not=must_not_conditions,
+                )
 
             result = client.query_points(
                 collection_name=collection,
                 query=query,
                 limit=limit,
                 query_filter=query_filter,
+                score_threshold=score_threshold,
             )
             qdrant_circuit_breaker.record_success()
             return [{"id": p.id, "score": p.score, "payload": p.payload or {}} for p in result.points]
@@ -169,7 +212,7 @@ class VectorDB:
             if client.collection_exists(collection):
                 client.delete(
                     collection_name=collection,
-                    points_selector=models.PointIdsList(points=list(point_ids)),
+                    points_selector=models.PointIdsList(points=[_coerce_point_id(point_id) for point_id in point_ids]),
                 )
             qdrant_circuit_breaker.record_success()
         except Exception as e:

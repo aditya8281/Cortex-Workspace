@@ -1,1 +1,1 @@
-export { default } from "@/features/privacy/page";
+export { default } from "@/shared/layout/ModeView";
