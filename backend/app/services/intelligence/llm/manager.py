@@ -2,6 +2,9 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
+from collections import defaultdict
+from dataclasses import dataclass
 
 from backend.app.agents.token_counter import count_message_tokens, count_tokens
 from backend.app.core.circuit_breaker import ollama_circuit_breaker
@@ -11,6 +14,73 @@ from backend.app.services.intelligence.llm.ollama import OllamaProvider
 from backend.app.services.intelligence.llm.provider import LLMMessage, LLMModelInfo, LLMProvider, LLMResponse
 
 logger = logging.getLogger(__name__)
+
+# Circuit breaker for llama.cpp provider
+llama_cpp_circuit_breaker = ollama_circuit_breaker.__class__(failure_threshold=3, recovery_timeout=15.0)
+
+
+@dataclass
+class RateLimitConfig:
+    """Configuration for rate limiting."""
+    requests_per_minute: int = 60
+    tokens_per_minute: int = 100000
+
+
+class TokenBucketRateLimiter:
+    """Token bucket rate limiter per user."""
+
+    def __init__(self, config: RateLimitConfig):
+        self.config = config
+        self._buckets: dict[int, dict] = defaultdict(lambda: {
+            "tokens": config.requests_per_minute,
+            "last_refill": time.monotonic(),
+        })
+        self._token_buckets: dict[int, dict] = defaultdict(lambda: {
+            "tokens": config.tokens_per_minute,
+            "last_refill": time.monotonic(),
+        })
+        self._lock = asyncio.Lock()
+
+    async def _refill(self, user_id: int, bucket: dict) -> None:
+        now = time.monotonic()
+        elapsed = now - bucket["last_refill"]
+        if elapsed >= 60.0:
+            bucket["tokens"] = self.config.requests_per_minute
+            bucket["last_refill"] = now
+
+    async def _refill_tokens(self, user_id: int, bucket: dict) -> None:
+        now = time.monotonic()
+        elapsed = now - bucket["last_refill"]
+        if elapsed >= 60.0:
+            bucket["tokens"] = self.config.tokens_per_minute
+            bucket["last_refill"] = now
+
+    async def consume(self, user_id: int, tokens: int = 1) -> bool:
+        """Try to consume tokens for a user. Returns True if allowed, False if rate limited."""
+        async with self._lock:
+            # Check request rate limit
+            req_bucket = self._buckets[user_id]
+            await self._refill(user_id, req_bucket)
+            if req_bucket["tokens"] < 1:
+                return False
+            req_bucket["tokens"] -= 1
+
+            # Check token rate limit
+            token_bucket = self._token_buckets[user_id]
+            await self._refill_tokens(user_id, token_bucket)
+            if token_bucket["tokens"] < tokens:
+                # Restore request bucket since we can't fulfill
+                req_bucket["tokens"] += 1
+                return False
+            token_bucket["tokens"] -= tokens
+            return True
+
+    def get_remaining(self, user_id: int) -> tuple[int, int]:
+        """Get remaining requests and tokens for a user."""
+        req_bucket = self._buckets.get(user_id, {"tokens": self.config.requests_per_minute})
+        token_bucket = self._token_buckets.get(user_id, {"tokens": self.config.tokens_per_minute})
+        return (req_bucket["tokens"], token_bucket["tokens"])
+
 
 # Circuit breaker for llama.cpp provider
 llama_cpp_circuit_breaker = ollama_circuit_breaker.__class__(failure_threshold=3, recovery_timeout=15.0)
@@ -28,6 +98,9 @@ class LLMManager:
         self._total_completion_tokens: int = 0
         self._total_requests: int = 0
         self._total_errors: int = 0
+
+        # Rate limiter per user
+        self._rate_limiter = TokenBucketRateLimiter(RateLimitConfig())
 
     def configure(
         self,
@@ -234,7 +307,14 @@ class LLMManager:
         max_tokens: int = 2048,
         temperature: float = 0.7,
         db=None,
+        user_id: int | None = None,
     ) -> LLMResponse:
+        # Rate limiting per user
+        if user_id is not None:
+            allowed = await self._rate_limiter.consume(user_id, max_tokens)
+            if not allowed:
+                raise RuntimeError("Rate limit exceeded. Please wait before making more requests.")
+
         async with self._semaphore:
             provider = await self._get_active()
         provider_name = getattr(provider, "provider_name", lambda: "unknown")()

@@ -84,8 +84,13 @@ class OllamaProvider(LLMProvider):
         if not messages:
             return model_thinks
         last = messages[-1]
-        content = str(last.get("content", ""))
-        return "/think" in content.lower()
+        content = str(last.get("content", "")).strip()
+        # Check for explicit toggle at the start of the message
+        if content.lower().startswith("/think"):
+            return True
+        if content.lower().startswith("/no_think"):
+            return False
+        return model_thinks
 
     async def chat(self, messages: list[dict], tools: list[dict], config: Any) -> tuple[str, list[dict] | None]:
         """Standard chat — falls back to text-based TOOL_CALL for tool calls."""

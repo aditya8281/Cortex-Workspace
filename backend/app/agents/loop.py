@@ -41,6 +41,7 @@ from backend.app.agents.events import (
     ToolResult,
 )
 from backend.app.agents.intent import casual_response, classify_intent
+from backend.app.agents.security import PromptSecurityGuard
 from backend.app.agents.stall import StallDetector
 from backend.app.agents.tools.policy import ToolPolicy
 from backend.app.agents.tools.registry import ToolRegistry
@@ -53,6 +54,9 @@ from backend.app.services.memory.protocol import ContextRequest
 from backend.app.services.memory.providers import build_default_providers
 
 logger = logging.getLogger(__name__)
+
+# Security guard for sanitizing tool output and detecting injection
+_security_guard = PromptSecurityGuard()
 
 
 async def _unload_model(model_name: str) -> None:
@@ -342,10 +346,12 @@ async def agent_loop(
                         result = await registry.execute(tool_name, **tool_args)
                         yield ToolResult(name=tool_name, result=result)
                         result_str = result if len(result) <= 2000 else result[:1990] + "\n… [truncated]"
+                        # Sanitize tool output to prevent injection into LLM context
+                        sanitized_result = _security_guard.sanitize_tool_output(result_str, tool_name)
                         history.append(
                             {
                                 "role": "tool",
-                                "content": f"[{tool_name} returned]: {result_str}",
+                                "content": f"[{tool_name} returned]: {sanitized_result}",
                             }
                         )
                         stall_detector.record_call(tool_name, tool_args)
@@ -354,12 +360,12 @@ async def agent_loop(
                     except ValueError as exc:
                         error_msg = f"Tool '{tool_name}' not found"
                         yield ToolResult(name=tool_name, result=error_msg)
-                        history.append({"role": "tool", "content": error_msg})
+                        history.append({"role": "tool", "content": _security_guard.sanitize_content(error_msg)})
                         logger.warning("Tool call failed: %s", exc)
                     except Exception as exc:
                         error_msg = f"Tool '{tool_name}' execution failed"
                         yield ToolResult(name=tool_name, result=error_msg)
-                        history.append({"role": "tool", "content": error_msg})
+                        history.append({"role": "tool", "content": _security_guard.sanitize_content(error_msg)})
                         logger.error("Tool '%s' execution error: %s", tool_name, exc, exc_info=True)
             else:
                 # Pure text response

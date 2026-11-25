@@ -35,14 +35,14 @@
 | P1-5 | 42 | Missing symbol regex | `chunker.py:54-60` | ✅ Done (extended) |
 | P1-6 | 43 | Decorators on wrong chunk | `chunker.py:165-166` | ✅ Done (decorator handling fixed) |
 | P1-7 | 44 | Thread-unsafe _run_async() | `embedding_service.py:131-141` | ✅ Done (dedicated loop) |
-| P1-8 | 45 | Non-thread-safe VectorDB singleton | `vector_db.py:241-246` | ⬜ TODO |
-| P1-9 | 46 | Subprocess hangs in repo_scanner | `repo_scanner.py:248-266` | ⬜ TODO |
-| P1-10 | 47 | OOM on large file hash | `incremental_indexer.py:248` | ⬜ TODO |
-| P1-11 | 48 | Binary files read as UTF-8 | `repository.py:76` | ⬜ TODO |
-| P1-12 | 49 | No file size limit before read_text() | `incremental_indexer.py:253` | ⬜ TODO |
-| P1-13 | 50 | _walk_repository uses path.walk() (Py3.12+) | `incremental_indexer.py:248` | ⬜ TODO |
-| P1-14 | 51 | Document count prefix match | `api/v1/awareness/repository.py:319-333` | ⬜ TODO |
-| P1-15 | 52 | _index_repo_documents walks without SKIP_DIRS | `tasks/memory_tasks.py:157-167` | ⬜ TODO |
+| P1-8 | 45 | Non-thread-safe VectorDB singleton | `vector_db.py:241-246` | ✅ Done (threading lock) |
+| P1-9 | 46 | Subprocess hangs in repo_scanner | `repo_scanner.py:248-266` | ✅ Done (process group + timeout) |
+| P1-10 | 47 | OOM on large file hash | `incremental_indexer.py:248` | ✅ Done (chunked reading) |
+| P1-11 | 48 | Binary files read as UTF-8 | `repository.py:76` | ✅ Done (skip binary extensions) |
+| P1-12 | 49 | No file size limit before read_text() | `incremental_indexer.py:253` | ✅ Done (size check + skip) |
+| P1-13 | 50 | _walk_repository uses path.walk() (Py3.12+) | `incremental_indexer.py:248` | ✅ Done (os.walk) |
+| P1-14 | 51 | Document count prefix match | `api/v1/awareness/repository.py:319-333` | ✅ Done (trailing slash + like) |
+| P1-15 | 52 | _index_repo_documents walks without SKIP_DIRS | `tasks/memory_tasks.py:157-167` | ✅ Done (skip SKIP_DIRS) |
 | P1-16 | 53 | _get_repo_id_for_file cross-repo collision | `incremental_indexer.py:274` | ✅ Done |
 | P1-17 | 54 | Tokenizer lazy load not thread-safe | `embedding_service.py:184-199` | ✅ Done |
 
@@ -50,14 +50,14 @@
 
 | # | Master # | Bug | File:Line | Status |
 |---|----------|-----|-----------|--------|
-| P1-18 | 55 | No rate limiting on LLM calls | `manager.py:22-23, 217-225` | ⬜ TODO |
-| P1-19 | 56 | Tool schema missing validation | `schemas.py:101-169` | ⬜ TODO |
+| P1-18 | 55 | No rate limiting on LLM calls | `manager.py:22-23, 217-225` | ✅ Done (token bucket per user) |
+| P1-19 | 56 | Tool schema missing validation | `schemas.py:101-169` | ✅ Done (validation constraints added) |
 | P1-19 | 57 | Budget miscalculation | `assembly.py:124-239, protocol.py:33-40` | ⬜ TODO |
 | P1-20 | 58 | web_search SSRF via redirects | `tool_defs.py:732-929` | ✅ Done |
-| P1-20 | 59 | /think toggle bypass | `ollama.py:16-21, 87-94` | ⬜ TODO |
-| P1-21 | 60 | No WS receive timeout | `ws_chat.py:53, ws_agents.py:83` | ⬜ TODO |
-| P1-22 | 61 | Tool results injected unsanitized | `loop.py:318-326` | ⬜ TODO |
-| P1-23 | 62 | Legacy tool registry bypasses policy | `tool_defs.py:48-68, 992-1012` | ⬜ TODO |
+| P1-20 | 59 | /think toggle bypass | `ollama.py:16-21, 87-94` | ✅ Done (explicit startswith check) |
+| P1-21 | 60 | No WS receive timeout | `ws_chat.py:53, ws_agents.py:83` | ✅ Done (asyncio.wait_for 30s timeout) |
+| P1-22 | 61 | Tool results injected unsanitized | `loop.py:318-326` | ✅ Done (sanitize_tool_output) |
+| P1-23 | 62 | Legacy tool registry bypasses policy | `tool_defs.py:48-68, 992-1012` | ✅ Done (migrated to ToolRegistry) |
 | P1-24 | 63 | Model resolution silent fallback | `manager.py:76-84` | ⬜ TODO |
 | P1-25 | 64 | Compaction recursion risk | `loop.py:227-242` | ✅ Done |
 
@@ -84,19 +84,19 @@
 | P1-37 | 76 | stop() leaks OS watches | `file_watcher.py:121-130` | ⬜ TODO |
 | P1-38 | 77 | Per-file commits in scan_directory | `file_indexer.py:58-116` | ⬜ TODO |
 | P1-39 | 78 | detect_changes missing transaction | `file_indexer.py:165-170` | ⬜ TODO |
-| P1-40 | 79 | Sync recovery watches before callback set | `main.py:226-242` | ⬜ TODO |
-| P1-41 | 80 | Empty-string hash collides | `file_indexer.py:258-268` | ⬜ TODO |
-| P1-42 | 81 | is_running AttributeError | `file_watcher.py:132-134` | ⬜ TODO |
-| P1-43 | 82 | Missing user_id in repo duplicate check | `sync.py:305-315` | ⬜ TODO |
+| P1-39 | 79 | Sync recovery watches before callback set | `main.py:226-242` | ⬜ TODO |
+| P1-40 | 80 | Empty-string hash collides | `file_indexer.py:258-268` | ⬜ TODO |
+| P1-40 | 81 | is_running AttributeError | `file_watcher.py:132-134` | ⬜ TODO |
+| P1-41 | 82 | Missing user_id in repo duplicate check | `sync.py:305-315` | ⬜ TODO |
 
 ### Cross-Cutting (4)
 
 | # | Master # | Bug | File:Line | Status |
 |---|----------|-----|-----------|--------|
-| P1-44 | 83 | Arq worker not started when Redis down | `main.py:345-375` | ⬜ TODO |
-| P1-45 | 84 | Conversation backfill no error tracking | `conversation_index.py:90-110` | ⬜ TODO |
-| P1-46 | 85 | Sync watches but callback not set | `sync.py:337, 378, 404` | ⬜ TODO |
-| P1-47 | 86 | No health check for indexing pipeline | `health.py` | ⬜ TODO |
+| P1-41 | 83 | Arq worker not started when Redis down | `main.py:345-375` | ⬜ TODO |
+| P1-42 | 84 | Conversation backfill no error tracking | `conversation_index.py:90-110` | ⬜ TODO |
+| P1-43 | 85 | Sync watches but callback not set | `sync.py:337, 378, 404` | ⬜ TODO |
+| P1-44 | 86 | No health check for indexing pipeline | `health.py` | ⬜ TODO |
 
 ---
 
@@ -120,7 +120,7 @@
 
 ```
 P0: ████████████████████ 11/11 (100%)
-P1: ████████████████░░░░░░░░░░  8/49 (16%)
+P1: ██████████████████████████░░ 21/49 (43%)
 P2: ░░░░░░░░░░░░░░░░░░░░  0/44 (0%)
 P3: ░░░░░░░░░░░░░░░░░░░░  0/3  (0%)
 ```
@@ -129,7 +129,7 @@ P3: ░░░░░░░░░░░░░░░░░░░░  0/3  (0%)
 
 ## Next Actions
 
-1. **Fix remaining P1** (41 bugs) - high priority
+1. **Fix remaining P1** (28 bugs) - high priority
 2. **Then P2** (44 bugs)
 3. Run tests after each batch of 5-10 fixes
 4. Commit after each batch

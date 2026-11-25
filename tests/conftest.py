@@ -287,3 +287,15 @@ def _cleanup_test_artifacts(request):
                     shutil.rmtree(entry, ignore_errors=True)
 
     request.addfinalizer(cleanup)
+
+
+@pytest.fixture(autouse=True)
+def _reset_tool_registry():
+    """Reset the tool registry between tests to ensure isolation."""
+    from backend.app.agents.tools.registry import _TOOL_REGISTRY
+    # Save original state
+    original_tools = _TOOL_REGISTRY._tools.copy()
+    yield
+    # Restore original state
+    _TOOL_REGISTRY._tools.clear()
+    _TOOL_REGISTRY._tools.update(original_tools)

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 
@@ -51,7 +52,7 @@ async def chat_ws(ws: WebSocket, token: str = Query(None)):
 
     try:
         while True:
-            raw = await ws.receive_text()
+            raw = await asyncio.wait_for(ws.receive_text(), timeout=30.0)
             if len(raw) > MAX_WS_MESSAGE_SIZE:
                 logger.warning("WS message too large (%d bytes), closing", len(raw))
                 await ws.close(code=1009, reason="Message too large")

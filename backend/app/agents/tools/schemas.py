@@ -28,7 +28,7 @@ def _get_std_type(tp: Any) -> str:
     return "string"
 
 
-def _make_property(name: str, tp: Any, description: str = "") -> dict:
+def _make_property(name: str, tp: Any, description: str = "") -> dict[str, Any]:
     """Build a JSON Schema property dict for a single type annotation."""
     origin = get_origin(tp)
     args = get_args(tp)
@@ -56,20 +56,40 @@ def _make_property(name: str, tp: Any, description: str = "") -> dict:
             "type": "array",
             "items": {"type": item_tp, "description": description},
             "description": description,
+            "minItems": 0,
+            "maxItems": 1000,
         }
 
-    # dict[str, X]
+    # dict[str, X] - restrict additional properties
     if origin is dict:
         return {
             "type": "object",
             "description": description,
+            "additionalProperties": False,
         }
 
     # Plain type
-    return {
-        "type": _get_std_type(tp),
-        "description": description,
-    }
+    std_type = _get_std_type(tp)
+    prop: dict[str, Any] = {"type": std_type, "description": description}
+
+    # Add validation constraints based on type and parameter name
+    if std_type == "string":
+        prop["maxLength"] = 10000
+        # Path-like parameters get format hint
+        if any(suffix in name.lower() for suffix in ("_path", "_dir", "_directory", "path", "dir")):
+            prop["format"] = "path"
+        elif "url" in name.lower():
+            prop["format"] = "uri"
+        elif "email" in name.lower():
+            prop["format"] = "email"
+    elif std_type == "integer":
+        prop["minimum"] = -2147483648
+        prop["maximum"] = 2147483647
+    elif std_type == "number":
+        prop["minimum"] = -1.7976931348623157e308
+        prop["maximum"] = 1.7976931348623157e308
+
+    return prop
 
 
 def _parse_docstring_params(doc: str) -> dict[str, str]:

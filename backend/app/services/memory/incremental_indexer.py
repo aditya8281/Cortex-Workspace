@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import os
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -249,9 +250,9 @@ class IncrementalIndexer:
         follow_symlinks = bool(rules and rules._config and rules._config.follow_symlinks)
         repo_root = path.resolve()
         files: list[Path] = []
-        for root, dirs, filenames in path.walk(follow_symlinks=follow_symlinks):
+        for root, dirs, filenames in os.walk(path, followlinks=follow_symlinks):
             # Prune ignored directories
-            dirs[:] = [d for d in dirs if d not in SKIP_DIRS and not (root / d / CORTEXIGNORE).exists()]
+            dirs[:] = [d for d in dirs if d not in SKIP_DIRS and not (Path(root) / d / CORTEXIGNORE).exists()]
             for filename in filenames:
                 file_path = Path(root) / filename
                 # Symlink containment check: ensure resolved path stays within repo
@@ -270,11 +271,26 @@ class IncrementalIndexer:
         return sorted(files)
 
     def _file_hash(self, path: Path) -> str:
-        """Compute SHA-256 hash of file contents."""
-        return hashlib.sha256(path.read_bytes()).hexdigest()
+        """Compute SHA-256 hash of file contents using chunked reading to avoid OOM."""
+        h = hashlib.sha256()
+        with path.open("rb") as f:
+            for chunk in iter(lambda: f.read(65536), b""):
+                h.update(chunk)
+        return h.hexdigest()
 
     def _index_file(self, file_path: Path, rel_path: str, lang: str | None) -> list[Chunk]:
         """Index a single file: chunk, embed, store in vector DB."""
+        # Check file size to prevent OOM - skip files larger than 10MB
+        try:
+            file_size = file_path.stat().st_size
+        except OSError as exc:
+            raise ValueError(f"Cannot stat {file_path}: {exc}") from exc
+
+        MAX_FILE_SIZE = 10 * 1024 * 1024  # 10MB
+        if file_size > MAX_FILE_SIZE:
+            logger.warning("Skipping large file %s (%d bytes > %d bytes)", rel_path, file_size, MAX_FILE_SIZE)
+            return []
+
         try:
             content = file_path.read_text(encoding="utf-8", errors="replace")
         except Exception as exc:

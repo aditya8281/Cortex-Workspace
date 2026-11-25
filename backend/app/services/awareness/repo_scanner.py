@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+import sys
 from datetime import datetime
 
 from sqlalchemy.orm import Session
@@ -53,6 +54,32 @@ EXTENSION_TO_LANGUAGE: dict[str, str] = {
     ".toml": "toml",
     ".ini": "ini",
 }
+
+def _run_subprocess_with_timeout(cmd: list[str], cwd: str, timeout: int = 5) -> subprocess.CompletedProcess:
+    """Run subprocess with timeout and proper process group handling.
+
+    Uses preexec_fn to create a new process group so we can kill the entire
+    process tree if the timeout expires.
+    """
+    if sys.platform != "win32":
+        return subprocess.run(
+            cmd,
+            cwd=cwd,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            preexec_fn=os.setsid,  # Create new process group
+        )
+    else:
+        # Windows doesn't support os.setsid
+        return subprocess.run(
+            cmd,
+            cwd=cwd,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+        )
+
 
 # Framework detection by config file presence
 FRAMEWORK_INDICATORS: dict[str, str] = {
@@ -247,18 +274,14 @@ class RepositoryScannerService:
 
     def _get_git_info(self, repo_path: str) -> tuple[str | None, str | None]:
         try:
-            branch_result = subprocess.run(
+            branch_result = _run_subprocess_with_timeout(
                 ["git", "rev-parse", "--abbrev-ref", "HEAD"],
                 cwd=repo_path,
-                capture_output=True,
-                text=True,
                 timeout=5,
             )
-            commit_result = subprocess.run(
+            commit_result = _run_subprocess_with_timeout(
                 ["git", "rev-parse", "HEAD"],
                 cwd=repo_path,
-                capture_output=True,
-                text=True,
                 timeout=5,
             )
             branch = branch_result.stdout.strip() or None

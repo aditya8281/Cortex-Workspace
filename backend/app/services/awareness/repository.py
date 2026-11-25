@@ -28,6 +28,16 @@ logger = logging.getLogger(__name__)
 CODE_COLLECTION = "cortex_code"
 EMBED_BATCH_SIZE = 32
 
+# Binary file extensions to skip during indexing
+BINARY_EXTENSIONS = {
+    ".png", ".jpg", ".jpeg", ".gif", ".bmp", ".ico", ".tiff", ".webp",
+    ".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx",
+    ".zip", ".tar", ".gz", ".rar", ".7z", ".exe", ".dll", ".so",
+    ".class", ".jar", ".war", ".ear", ".pyc", ".pyo", ".pyd",
+    ".o", ".obj", ".a", ".lib", ".bin", ".dat", ".db", ".sqlite",
+    ".lock", ".log", ".cache", ".tmp", ".temp", ".bak", ".swp",
+}
+
 
 @dataclass
 class ScanResult:
@@ -68,6 +78,11 @@ class RepoScanner:
         all_chunks: list[Chunk] = []
 
         for file_path in files:
+            # Skip binary files
+            if file_path.suffix.lower() in BINARY_EXTENSIONS:
+                logger.debug("Skipping binary file: %s", file_path)
+                continue
+
             lang = detect_language(str(file_path))
             if lang:
                 languages[lang] = languages.get(lang, 0) + 1

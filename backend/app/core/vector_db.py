@@ -7,6 +7,7 @@ This prevents silent data loss where indexing appears successful but vectors are
 from __future__ import annotations
 
 import logging
+import threading
 from typing import Any
 from uuid import NAMESPACE_URL, UUID, uuid5
 
@@ -22,6 +23,11 @@ logger = logging.getLogger(__name__)
 VECTOR_SIZE = settings.EMBEDDING_DIM
 
 PointId = int | str | UUID
+
+
+# Thread-safe singleton lock
+_vector_db_lock = threading.Lock()
+_vector_db: VectorDB | None = None
 
 
 def _coerce_point_id(value: object) -> int | UUID:
@@ -261,12 +267,11 @@ class VectorDB:
             raise RuntimeError(f"Qdrant list_collections failed: {e}") from e
 
 
-_vector_db: VectorDB | None = None
-
-
 def get_vector_db() -> VectorDB:
-    """Get or create the global VectorDB singleton."""
+    """Get or create the global VectorDB singleton (thread-safe)."""
     global _vector_db
     if _vector_db is None:
-        _vector_db = VectorDB()
+        with _vector_db_lock:
+            if _vector_db is None:
+                _vector_db = VectorDB()
     return _vector_db

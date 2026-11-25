@@ -329,11 +329,15 @@ def index_status(
     from backend.app.models.memory.document import Document, DocumentChunk
 
     repo_path = repo.repo_path
+    # Ensure trailing slash for proper path containment check
+    repo_path_with_slash = repo_path.rstrip("/") + "/"
     documents = (
         db.query(Document)
         .filter(
             Document.user_id == repo.user_id,
-            Document.path.like(f"{repo_path}%"),
+            # Use path containment check instead of prefix match to avoid
+            # cross-repo leakage (e.g., /home/user/project matching /home/user/project_backup)
+            Document.path.like(f"{repo_path_with_slash}%"),
             Document.deleted_at.is_(None),
         )
         .all()

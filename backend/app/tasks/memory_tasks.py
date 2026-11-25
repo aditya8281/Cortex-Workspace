@@ -142,6 +142,7 @@ def _index_repo_documents(db, repo_id: int, force: bool = False) -> int:
 
     from backend.app.models.awareness.repo_index import RepoIndex
     from backend.app.services.memory.document_indexer import DocumentIndexer
+    from backend.app.services.memory.incremental_indexer import SKIP_DIRS, TRACKED_EXTENSIONS
 
     repo = db.get(RepoIndex, repo_id)
     if repo is None:
@@ -150,12 +151,13 @@ def _index_repo_documents(db, repo_id: int, force: bool = False) -> int:
     if not root.is_dir():
         return 0
 
-    from backend.app.services.memory.incremental_indexer import TRACKED_EXTENSIONS
-
     indexer = DocumentIndexer(db)
     indexed = 0
     for path in sorted(root.rglob("*")):
         if not path.is_file() or path.name.startswith("."):
+            continue
+        # Skip files in ignored directories
+        if any(part in SKIP_DIRS for part in path.parts):
             continue
         if path.suffix.lower() in TRACKED_EXTENSIONS:
             continue  # handled by the code indexer

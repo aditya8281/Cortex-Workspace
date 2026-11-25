@@ -17,7 +17,10 @@ from typing import Any
 from backend.app.agents.base import BaseAgent
 from backend.app.agents.tool_defs import (
     TOOL_REGISTRY,
-    requires_approval,
+)
+from backend.app.agents.tools.registry import (
+    Tool,
+    get_tool_registry,
 )
 from backend.app.db.session import SessionLocal
 from backend.app.services.intelligence.llm.manager import llm_manager
@@ -59,8 +62,18 @@ class ExecutorAgent(BaseAgent):
         self.register_tool("write_file", self._write_file_tool)
         self.register_tool("list_files", self._list_files_tool)
 
+        # Register all legacy tools through the new ToolRegistry with proper policy
+        registry = get_tool_registry()
         for name, entry in TOOL_REGISTRY.items():
-            self.register_tool(name, entry["handler"])
+            registry.register(
+                Tool(
+                    name=name,
+                    handler=entry["handler"],
+                    description=entry["description"],
+                    requires_approval=entry.get("requires_approval", False),
+                    category=entry.get("category", "general"),
+                )
+            )
 
     def _generate_approval_token(self, tool_name: str, user_id: int) -> str:
         """Generate an HMAC-signed approval token for a tool."""
@@ -105,7 +118,11 @@ class ExecutorAgent(BaseAgent):
             return "Error: approve_tool cannot be called via tool calling. Human approval required."
         # Verify HMAC token if present in kwargs
         approval_token = kwargs.pop("_approval_token", None)
-        if requires_approval(name):
+
+        # Check policy via new ToolRegistry
+        registry = get_tool_registry()
+        tool = registry.get(name)
+        if tool and tool.requires_approval:
             if approval_token:
                 user_id = kwargs.get("_user_id")
                 if user_id is None or not self._verify_approval_token(approval_token, name, int(user_id)):
