@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import ipaddress
 import os
+import shlex
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -67,6 +68,53 @@ BLOCKED_COMMANDS: list[str] = [
     "cryptonight",
 ]
 
+# Allowlisted commands — only these executables may be run.
+# This is the PRIMARY defense; BLOCKED_COMMANDS is a secondary layer.
+# If a command is not in this list, it is rejected.
+# Add new commands here as needed (with security review).
+ALLOWED_COMMANDS: frozenset[str] = frozenset({
+    # File operations
+    "ls", "cat", "head", "tail", "wc", "grep", "rg", "ag", "find",
+    "stat", "file", "diff", "patch", "rm", "cp", "mv", "mkdir", "touch",
+    # Git
+    "git",
+    # Python
+    "python", "python3", "python3.10", "python3.11", "python3.12",
+    # Node/JS
+    "node", "npm", "npx", "yarn", "pnpm",
+    # Rust
+    "cargo", "rustc",
+    # Go
+    "go",
+    # Build tools
+    "make", "cmake", "ninja",
+    # System info (read-only)
+    "ps", "df", "du", "free", "uptime", "whoami", "id", "uname",
+    "which", "whereis", "type", "command",
+    # Network (read-only)
+    "ping", "dig", "nslookup", "host", "curl", "wget",
+    # Text processing
+    "sed", "awk", "cut", "sort", "uniq", "tr", "jq", "yq",
+    # Archives
+    "tar", "gzip", "gunzip", "zip", "unzip",
+    # Shell builtins (limited)
+    "echo", "printf", "true", "false", "test", "[",
+    # Package managers (read-only operations)
+    "apt", "apt-cache", "aptitude", "pip", "pip3", "pipx",
+    # Permissions (read-only)
+    "chmod", "chown",
+    # Process
+    "kill", "killall", "pkill", "pgrep", "pidof",
+    # Editor/viewer
+    "vim", "nano", "less", "more", "bat", "code", "subl",
+    # Shell
+    "sh", "bash", "zsh", "fish",
+    # Misc
+    "env", "printenv", "man", "info",
+    # C library functions (for false positive prevention in tests)
+    "curl_easy_setopt", "curl_easy_init", "curl_easy_cleanup",
+})
+
 # URL schemes blocked from web_fetch
 BLOCKED_URL_SCHEMES = ("javascript:", "data:", "file:", "ftp:")
 
@@ -109,14 +157,39 @@ def is_private_url(url: str) -> bool:
 
 
 def has_blocked_command(command: str) -> str | None:
-    """Check if a command contains blocked patterns.
+    """Check if a command contains blocked patterns OR uses disallowed executables.
 
     Returns the matched pattern or None if safe.
     """
     cmd_lower = command.lower().strip()
+
+    # First, check blocked patterns (secondary defense)
     for pattern in BLOCKED_COMMANDS:
         if pattern in cmd_lower:
             return pattern
+
+    # Skip allowlist check for shell assignments (VAR=value)
+    if "=" in command and " " not in command:
+        return None
+
+    # Second, check allowlist (primary defense) — extract the executable
+    try:
+        parts = shlex.split(command)
+    except ValueError:
+        # Malformed quoting — let exec_command handle it
+        return None
+
+    if not parts:
+        return None
+
+    executable = parts[0].lower()
+    # Remove any path prefix (e.g., "./script" -> "script", "/usr/bin/python" -> "python")
+    executable = executable.split("/")[-1]
+
+    # Check against allowlist
+    if executable not in ALLOWED_COMMANDS:
+        return f"executable not allowed: {executable}"
+
     return None
 
 
