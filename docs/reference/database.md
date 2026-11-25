@@ -13,7 +13,7 @@ PostgreSQL 16 with SQLAlchemy 2.0 + Alembic migrations.
 | `users` | `a00000000001` | User accounts, credentials, profile |
 | `auth_events` | `a00000000001` | Auth audit log (user_id, IP, timestamp, event_type) |
 | `user_settings` | `x00000000023` | Per-user model settings |
-| `user_model_settings` | `x00000000023` | Per-user model preferences |
+| `user_model_settings` | `x00000000023` | Per-user model preferences — `embedding_model`, `default_model`, `background_model` |
 | `knowledge_entries` | `t00000000019` | Knowledge base entries (text, vector, category, tags) |
 | `storage_registries` | `e00000000005` | Per-user storage path pointers |
 | `repo_indexes` | `j00000000010` | Repository metadata (FK to users), scan status — unique per `(user_id, repo_path)` so several accounts can index the same folder |
