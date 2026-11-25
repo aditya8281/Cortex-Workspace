@@ -14,7 +14,11 @@ EMBEDDING_DIM = settings.EMBEDDING_DIM
 
 
 class EmbeddingService:
-    """Generate embeddings using ONNX model, Ollama, or mock fallback."""
+    """Generate embeddings using ONNX model or Ollama.
+
+    Mock fallback is explicitly disabled — real embeddings are required for
+    semantic search quality. Use `embed_with_fallback()` only for testing.
+    """
 
     def __init__(self, model_path: str | None = None):
         self.model_path = model_path or settings.EMBEDDING_MODEL_PATH
@@ -74,25 +78,11 @@ class EmbeddingService:
         logger.warning("Using mock embeddings (no real backend available)")
 
     def embed(self, text: str, model: str | None = None) -> list[float]:
-        self._load_model()
-        if self._backend == "onnx" and self._model:
-            try:
-                inputs = self._tokenize(text)
-                result = self._model.run(None, inputs)
-                return result[0][0].tolist()
-            except Exception as e:
-                logger.warning("ONNX embedding failed: %s, falling back to mock", e)
-                return self._mock_embed(text)
-        if self._backend == "ollama":
-            try:
-                return self._run_async(self._embed_via_ollama([text], model=model))[0]
-            except Exception as e:
-                logger.warning("Ollama embedding failed: %s, falling back to mock", e)
-                return self._mock_embed(text)
-        return self._mock_embed(text)
+        """Embed text using a real backend. Raises on failure — no mock fallback.
 
-    def embed_strict(self, text: str, model: str | None = None) -> list[float]:
-        """Embed using a real backend; never fall back to deterministic mock vectors."""
+        Raises:
+            RuntimeError: If no real embedding backend is available or embedding fails.
+        """
         self._load_model()
         if self._backend == "onnx" and self._model:
             try:
@@ -106,23 +96,34 @@ class EmbeddingService:
                 return self._run_async(self._embed_via_ollama([text], model=model))[0]
             except Exception as exc:
                 raise RuntimeError(f"Ollama embedding failed: {exc}") from exc
-        raise RuntimeError("No real embedding backend available for strict embedding")
+        raise RuntimeError("No real embedding backend available")
+
+    def embed_strict(self, text: str, model: str | None = None) -> list[float]:
+        """Embed using a real backend; never fall back to deterministic mock vectors.
+
+        This is now an alias for embed() since mock fallback is disabled by default.
+        Kept for backward compatibility.
+        """
+        return self.embed(text, model=model)
 
     def embed_batch(self, texts: list[str], model: str | None = None) -> list[list[float]]:
+        """Embed multiple texts using a real backend. Raises on failure — no mock fallback.
+
+        Raises:
+            RuntimeError: If no real embedding backend is available or embedding fails.
+        """
         self._load_model()
         if self._backend == "onnx" and self._model:
             try:
                 return [self.embed(t) for t in texts]
-            except Exception as e:
-                logger.warning("ONNX batch embedding failed: %s, falling back to mock", e)
-                return [self._mock_embed(t) for t in texts]
+            except Exception as exc:
+                raise RuntimeError(f"ONNX batch embedding failed: {exc}") from exc
         if self._backend == "ollama":
             try:
                 return self._run_async(self._embed_via_ollama(texts, model=model))
-            except Exception as e:
-                logger.warning("Ollama batch embedding failed: %s, falling back to mock", e)
-                return [self._mock_embed(t) for t in texts]
-        return [self._mock_embed(t) for t in texts]
+            except Exception as exc:
+                raise RuntimeError(f"Ollama batch embedding failed: {exc}") from exc
+        raise RuntimeError("No real embedding backend available")
 
     def _run_async(self, coro):
         """Run an async coroutine from sync context safely."""
@@ -210,6 +211,46 @@ class EmbeddingService:
     def embed_single(self, text: str, model: str | None = None) -> list[float]:
         """Embed a single text into a vector (alias for embed)."""
         return self.embed(text, model=model)
+
+    def embed_with_fallback(self, text: str, model: str | None = None) -> list[float]:
+        """Embed with mock fallback — FOR TESTING ONLY.
+
+        This method provides the old behavior of falling back to deterministic
+        mock embeddings when real backends fail. Do not use in production code.
+        """
+        self._load_model()
+        if self._backend == "onnx" and self._model:
+            try:
+                inputs = self._tokenize(text)
+                result = self._model.run(None, inputs)
+                return result[0][0].tolist()
+            except Exception as e:
+                logger.warning("ONNX embedding failed: %s, falling back to mock", e)
+                return self._mock_embed(text)
+        if self._backend == "ollama":
+            try:
+                return self._run_async(self._embed_via_ollama([text], model=model))[0]
+            except Exception as e:
+                logger.warning("Ollama embedding failed: %s, falling back to mock", e)
+                return self._mock_embed(text)
+        return self._mock_embed(text)
+
+    def embed_batch_with_fallback(self, texts: list[str], model: str | None = None) -> list[list[float]]:
+        """Embed batch with mock fallback — FOR TESTING ONLY."""
+        self._load_model()
+        if self._backend == "onnx" and self._model:
+            try:
+                return [self.embed_with_fallback(t) for t in texts]
+            except Exception as e:
+                logger.warning("ONNX batch embedding failed: %s, falling back to mock", e)
+                return [self._mock_embed(t) for t in texts]
+        if self._backend == "ollama":
+            try:
+                return self._run_async(self._embed_via_ollama(texts, model=model))
+            except Exception as e:
+                logger.warning("Ollama batch embedding failed: %s, falling back to mock", e)
+                return [self._mock_embed(t) for t in texts]
+        return [self._mock_embed(t) for t in texts]
 
     def _get_model_name(self, model: str | None = None) -> str:
         if self._backend == "onnx":
