@@ -398,5 +398,5 @@ All routes under `/api/v1/` (integration router has no prefix).
 | `OLLAMA_DEFAULT_URL` | `http://localhost:11434` | Default Ollama provider URL |
 | `LLAMACPP_DEFAULT_URL` | `http://localhost:1234` | Default llama.cpp provider URL |
 | `RATE_LIMIT_ENABLED` | `True` | Enable rate limiting |
-| `RATE_LIMIT_REQUESTS` | `100` | Max requests per window |
+| `RATE_LIMIT_REQUESTS` | `240` | Max requests per window (general API bucket; credential endpoints keep 10/min) |
 | `RATE_LIMIT_WINDOW_SECONDS` | `60` | Rate limit window duration |

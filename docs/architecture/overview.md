@@ -308,6 +308,7 @@ At chat time, `PastConversationsProvider` queries Qdrant with `conversation_id !
 - **Fallback**: Ollama HTTP API (`/api/embeddings`)
 - **Last resort**: Deterministic mock (MD5 hash → normalized vector) — not semantically meaningful
 - **Caching**: `EmbeddingService.embed_with_cache()` checks `EmbeddingCache` table before computing
+- **Background work**: memory extraction runs one job at a time (the LLM is the bottleneck) and a newer turn replaces a pending extraction for the same conversation; the frontend caches GETs for 5 s and pauses polling on hidden tabs
 
 ---
 
