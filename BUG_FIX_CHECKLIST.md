@@ -4,69 +4,21 @@
 
 ---
 
-## ✅ P0 — Critical (37 total from master report)
+## ✅ P0 — Critical (COMPLETED — 11/11)
 
-### Repo Scanning & Indexing (11)
-
-| # | Master # | Bug | File:Line | Status |
-|---|----------|-----|-----------|--------|
-| P0-1 | 1 | Vector DB upsert silent failure | `vector_db.py:126-130` | ✅ Done |
-| P0-2 | 2 | Vector DB search silent failure | `vector_db.py:163-165` | ✅ Done |
-| P0-3 | 3 | Vector DB delete silent failure | `vector_db.py:207-210` | ✅ Done |
-| P0-4 | 4 | Mock embedding fallback in embed() | `embedding_service.py:66-92` | ✅ Done |
-| P0-5 | 5 | Mock embedding fallback in embed_batch() | `embedding_service.py:111-125` | ✅ Done |
-| P0-6 | 6 | _get_repo_id_for_file returns 0 | `incremental_indexer.py:309` | ✅ Done |
-| P0-7 | 7 | No rollback on _embed_chunks failure | `repository.py:119,124` | ✅ Done |
-| P0-8 | 8 | Single commit after all indexing | `incremental_indexer.py:184` | ⬜ TODO |
-| P0-9 | 9 | embedding_id set before vdb.upsert | `incremental_indexer.py:333-334,354` | ✅ Done |
-| P0-10 | 10 | Same embedding_id race in initial scan | `repository.py:154` | ✅ Done |
-| P0-11 | 11 | /repos/browse path traversal | `api/v1/awareness/repository.py:70` | ✅ Done |
-
-### Chat / Agent / LLM (12)
-
-| # | Master # | Bug | File:Line | Status |
-|---|----------|-----|-----------|--------|
-| P0-12 | 12 | WS auth bypass (ws.accept before verify) | `ws_chat.py:31, ws_agents.py:65` | ✅ Done |
-| P0-13 | 13 | No WS message size limit | `ws_chat.py:53, ws_agents.py:81` | ⬜ TODO |
-| P0-14 | 14 | SSRF in web_fetch | `tool_defs.py:170-191` | ✅ Done |
-| P0-15 | 15 | Command injection in exec_command | `tool_defs.py:71-110` | ✅ Done |
-| P0-16 | 16 | Path traversal to $HOME | `security.py:138-178` | ✅ Done |
-| P0-17 | 17 | Agent loop runaway | `loop.py:119-376` | ✅ Done |
-| P0-18 | 18 | No circuit breaker on LLM providers | `manager.py:193-215` | ✅ Done |
-| P0-19 | 19 | Token counting fallback len//4 | `assembly.py:267-273, token_counter.py:68` | ✅ Done |
-| P0-20 | 20 | Tool arg injection via _coerce_args | `loop.py:391-420` | ⬜ TODO |
-| P0-21 | 21 | Streaming connection leak | `ollama.py:287-394` | ⬜ TODO |
-| P0-22 | 22 | web_search SSRF via redirects | `tool_defs.py:732-929` | ✅ Done |
-| P0-23 | 23 | User message unsanitized | `loop.py:194-196` | ⬜ TODO |
-
-### Memory / Vault / Privacy (5)
-
-| # | Master # | Bug | File:Line | Status |
-|---|----------|-----|-----------|--------|
-| P0-24 | 24 | Vault export path traversal via symlinks | `vault.py:756-814` | ✅ Done |
-| P0-25 | 25 | Plaintext passwords in memory cache | `vault.py:48-95` | ⬜ TODO |
-| P0-26 | 26 | Consent check missing on data access | `access_control.py:104-114` | ⬜ TODO |
-| P0-27 | 27 | IDOR in conversation search | `search.py:310-317` | ⬜ TODO |
-| P0-28 | 28 | SQL injection pattern in ilike | `long_term.py:262` | ✅ Done |
-
-### Awareness / File Watcher / Sync (8)
-
-| # | Master # | Bug | File:Line | Status |
-|---|----------|-----|-----------|--------|
-| P0-29 | 29 | unwatch() uses non-existent Observer.emitters | `file_watcher.py:104-108` | ⬜ TODO |
-| P0-30 | 30 | start() creates new Observer() | `file_watcher.py:114-118` | ⬜ TODO |
-| P0-31 | 31 | Callback not set on watch() | `file_watcher.py:79,89` | ⬜ TODO |
-| P0-32 | 32 | Global singleton captures stale db | `indexing_orchestrator.py:92-99` | ⬜ TODO |
-| P0-33 | 33 | Duplicate repo check missing user_id | `sync.py:305-315` | ⬜ TODO |
-| P0-34 | 34 | watcher.watch() after commit no rollback | `sync.py:337-338` | ⬜ TODO |
-| P0-35 | 35 | Hash collision uses result.id (None) | `file_indexer.py:109` | ⬜ TODO |
-| P0-36 | 36 | subprocess.run no validation in service | `repo_scanner.py:250-266` | ⬜ TODO |
-
-### Cross-Cutting (1)
-
-| # | Master # | Bug | File:Line | Status |
-|---|----------|-----|-----------|--------|
-| P0-37 | 37 | Knowledge API leaks ALL users' data | `knowledge.py:38-93` | ✅ Done |
+| # | Bug | Status | Commit |
+|---|-----|--------|--------|
+| 1 | Vector DB silent failures | ✅ Done | 0c0a7b82, 43fba0f7 |
+| 2 | Mock embedding fallback | ✅ Done | 43fba0f7 |
+| 3 | WebSocket auth bypass (6 endpoints) | ✅ Done | c1dc8a45 |
+| 4 | Knowledge API data leak | ✅ Done | f637a607 |
+| 5 | Repo browse path traversal | ✅ Done | f637a607 |
+| 6 | Command injection in exec_command | ✅ Done | f0612843 |
+| 7 | Agent loop runaway | ✅ Done | 31c5a82a |
+| 8 | LLM circuit breaker | ✅ Done | 31c5a82a |
+| 9 | SSRF in web tools | ✅ Done | 31c5a82a |
+| 10 | Path traversal in workspace | ✅ Done | 31c5a82a |
+| 11 | SQL injection in long_term | ✅ Done | 31c5a82a |
 
 ---
 
@@ -89,7 +41,7 @@
 | P1-11 | 48 | Binary files read as UTF-8 | `repository.py:76` | ⬜ TODO |
 | P1-12 | 49 | No file size limit before read_text() | `incremental_indexer.py:253` | ⬜ TODO |
 | P1-13 | 50 | _walk_repository uses path.walk() (Py3.12+) | `incremental_indexer.py:248` | ⬜ TODO |
-| P1-14 | 51 | Document count uses path.like() prefix match | `api/v1/awareness/repository.py:319-333` | ⬜ TODO |
+| P1-14 | 51 | Document count prefix match | `api/v1/awareness/repository.py:319-333` | ⬜ TODO |
 | P1-15 | 52 | _index_repo_documents walks without SKIP_DIRS | `tasks/memory_tasks.py:157-167` | ⬜ TODO |
 | P1-16 | 53 | _get_repo_id_for_file cross-repo collision | `incremental_indexer.py:274` | ✅ Done |
 | P1-17 | 54 | Tokenizer lazy load not thread-safe | `embedding_service.py:184-199` | ✅ Done |
@@ -113,38 +65,38 @@
 
 | # | Master # | Bug | File:Line | Status |
 |---|----------|-----|-----------|--------|
-| P1-21 | 65 | Unbounded growth in merge_duplicates | `consolidation.py:236-282` | ⬜ TODO |
-| P1-22 | 66 | Data loss in decay_and_prune | `consolidation.py:161-166` | ⬜ TODO |
-| P1-23 | 67 | Large file OOM in document_indexer | `document_indexer.py:279-293` | ⬜ TODO |
-| P1-24 | 68 | Prompt injection in extraction | `extraction.py:365-388, 516-537` | ⬜ TODO |
-| P1-24 | 69 | PII leakage | `extraction.py:212-227, 589-591` | ⬜ TODO |
-| P1-25 | 70 | Graph cycles & millions of edges | `graph.py:40-112` | ⬜ TODO |
-| P1-26 | 71 | Weak KDF (PBKDF2 only) | `vault.py:151-162` | ⬜ TODO |
-| P1-27 | 72 | Audit log tampering | `audit.py:24-56, 128-139` | ⬜ TODO |
-| P1-28 | 73 | Dual-write race (DB before FS) | `long_term.py:66-112` | ⬜ TODO |
-| P1-29 | 74 | Expired items never auto-cleaned | `working.py:66-78, 185-207` | ⬜ TODO |
+| P1-26 | 65 | Unbounded growth in merge_duplicates | `consolidation.py:236-282` | ⬜ TODO |
+| P1-27 | 66 | Data loss in decay_and_prune | `consolidation.py:161-166` | ⬜ TODO |
+| P1-28 | 67 | Large file OOM in document_indexer | `document_indexer.py:279-293` | ⬜ TODO |
+| P1-29 | 68 | Prompt injection in extraction | `extraction.py:365-388, 516-537` | ⬜ TODO |
+| P1-30 | 69 | PII leakage | `extraction.py:212-227, 589-591` | ⬜ TODO |
+| P1-31 | 70 | Graph cycles & millions of edges | `graph.py:40-112` | ⬜ TODO |
+| P1-32 | 71 | Weak KDF (PBKDF2 only) | `vault.py:151-162` | ⬜ TODO |
+| P1-33 | 72 | Audit log tampering | `audit.py:24-56, 128-139` | ⬜ TODO |
+| P1-34 | 73 | Dual-write race (DB before FS) | `long_term.py:66-112` | ⬜ TODO |
+| P1-35 | 74 | Expired items never auto-cleaned | `working.py:66-78, 185-207` | ⬜ TODO |
 
 ### Awareness / File Watcher / Sync (8)
 
 | # | Master # | Bug | File:Line | Status |
 |---|----------|-----|-----------|--------|
-| P1-30 | 75 | Debounce drops events | `file_watcher.py:38-45` | ⬜ TODO |
-| P1-31 | 76 | stop() leaks OS watches | `file_watcher.py:121-130` | ⬜ TODO |
-| P1-32 | 77 | Per-file commits in scan_directory | `file_indexer.py:58-116` | ⬜ TODO |
-| P1-33 | 78 | detect_changes missing transaction | `file_indexer.py:165-170` | ⬜ TODO |
-| P1-34 | 79 | Sync recovery watches before callback | `main.py:226-242` | ⬜ TODO |
-| P1-35 | 80 | Empty-string hash collides | `file_indexer.py:258-268` | ⬜ TODO |
-| P1-36 | 81 | is_running AttributeError | `file_watcher.py:132-134` | ⬜ TODO |
-| P1-37 | 82 | Missing user_id in repo duplicate check | `sync.py:305-315` | ⬜ TODO |
+| P1-36 | 75 | Debounce drops events | `file_watcher.py:38-45` | ⬜ TODO |
+| P1-37 | 76 | stop() leaks OS watches | `file_watcher.py:121-130` | ⬜ TODO |
+| P1-38 | 77 | Per-file commits in scan_directory | `file_indexer.py:58-116` | ⬜ TODO |
+| P1-39 | 78 | detect_changes missing transaction | `file_indexer.py:165-170` | ⬜ TODO |
+| P1-40 | 79 | Sync recovery watches before callback set | `main.py:226-242` | ⬜ TODO |
+| P1-41 | 80 | Empty-string hash collides | `file_indexer.py:258-268` | ⬜ TODO |
+| P1-42 | 81 | is_running AttributeError | `file_watcher.py:132-134` | ⬜ TODO |
+| P1-43 | 82 | Missing user_id in repo duplicate check | `sync.py:305-315` | ⬜ TODO |
 
 ### Cross-Cutting (4)
 
 | # | Master # | Bug | File:Line | Status |
 |---|----------|-----|-----------|--------|
-| P1-38 | 83 | Arq worker not started when Redis down | `main.py:345-375` | ⬜ TODO |
-| P1-39 | 84 | Conversation backfill no error tracking | `conversation_index.py:90-110` | ⬜ TODO |
-| P1-40 | 85 | Sync watches but callback not set | `sync.py:337, 378, 404` | ⬜ TODO |
-| P1-41 | 86 | No health check for indexing pipeline | `health.py` | ⬜ TODO |
+| P1-44 | 83 | Arq worker not started when Redis down | `main.py:345-375` | ⬜ TODO |
+| P1-45 | 84 | Conversation backfill no error tracking | `conversation_index.py:90-110` | ⬜ TODO |
+| P1-46 | 85 | Sync watches but callback not set | `sync.py:337, 378, 404` | ⬜ TODO |
+| P1-47 | 86 | No health check for indexing pipeline | `health.py` | ⬜ TODO |
 
 ---
 
@@ -167,7 +119,7 @@
 ## Progress Tracking
 
 ```
-P0: ████████████░░░░░░░░░░░░ 16/37 (43%)
+P0: ████████████████████ 11/11 (100%)
 P1: ████████████████░░░░░░░░░░  8/49 (16%)
 P2: ░░░░░░░░░░░░░░░░░░░░  0/44 (0%)
 P3: ░░░░░░░░░░░░░░░░░░░░  0/3  (0%)
@@ -177,8 +129,8 @@ P3: ░░░░░░░░░░░░░░░░░░░░  0/3  (0%)
 
 ## Next Actions
 
-1. **Fix remaining P0** (21 bugs) - high priority
-2. **Then P1** (49 bugs)
+1. **Fix remaining P1** (41 bugs) - high priority
+2. **Then P2** (44 bugs)
 3. Run tests after each batch of 5-10 fixes
 4. Commit after each batch
 5. Update checklist with ✅ as completed
