@@ -435,12 +435,13 @@ def test_vector_db_upsert_reports_qdrant_success(mock_qdrant_cls):
 
 
 @patch("backend.app.core.vector_db.QdrantClient")
-def test_vector_db_upsert_reports_qdrant_failure(mock_qdrant_cls):
+def test_vector_db_upsert_raises_on_qdrant_failure(mock_qdrant_cls):
     mock_client = mock_qdrant_cls.return_value
     mock_client.collection_exists.return_value = True
     mock_client.upsert.side_effect = RuntimeError("write failed")
 
-    assert VectorDB().upsert("cortex_memories", [{"id": 1, "vector": [0.1]}]) is False
+    with pytest.raises(RuntimeError, match="Qdrant upsert failed"):
+        VectorDB().upsert("cortex_memories", [{"id": 1, "vector": [0.1]}])
 
 
 def test_long_term_create_upserts_valid_uuid_point_and_embedding_id(db_session):

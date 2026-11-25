@@ -1,7 +1,7 @@
-"""Vector database abstraction over Qdrant with graceful fallback.
+"""Vector database abstraction over Qdrant with strict failure mode.
 
-Uses circuit breaker for resilience — if Qdrant is down, operations silently
-fall back to no-op / empty results instead of crashing.
+Operations raise exceptions on failure instead of silently returning empty results.
+This prevents silent data loss where indexing appears successful but vectors are never stored.
 """
 
 from __future__ import annotations
@@ -124,10 +124,16 @@ class VectorDB:
         return self._client
 
     def upsert(self, collection: str, points: list[dict]) -> bool:
+        """Upsert points to Qdrant. Raises on failure.
+
+        Returns:
+            True on success.
+        Raises:
+            RuntimeError: If Qdrant is unavailable or upsert fails.
+        """
         client = self._require_client()
         if client is None:
-            logger.debug("Qdrant unavailable — skipping upsert to '%s'", collection)
-            return False
+            raise RuntimeError(f"Qdrant unavailable — cannot upsert to '{collection}'")
         try:
             if not client.collection_exists(collection):
                 client.create_collection(
@@ -149,7 +155,7 @@ class VectorDB:
             logger.error("Qdrant upsert failed: %s", e)
             self._available = False
             qdrant_circuit_breaker.record_failure()
-            return False
+            raise RuntimeError(f"Qdrant upsert failed: {e}") from e
 
     def search(
         self,
@@ -160,9 +166,16 @@ class VectorDB:
         exclude_payload: dict | None = None,
         score_threshold: float | None = None,
     ) -> list[dict]:
+        """Search Qdrant for similar vectors. Raises on failure.
+
+        Returns:
+            List of search results.
+        Raises:
+            RuntimeError: If Qdrant is unavailable or search fails.
+        """
         client = self._require_client()
         if client is None:
-            return []
+            raise RuntimeError(f"Qdrant unavailable — cannot search '{collection}'")
 
         try:
             if not client.collection_exists(collection):
@@ -202,12 +215,17 @@ class VectorDB:
             logger.error("Qdrant search failed: %s", e)
             self._available = False
             qdrant_circuit_breaker.record_failure()
-            return []
+            raise RuntimeError(f"Qdrant search failed: {e}") from e
 
     def delete(self, collection: str, point_ids: list[str]) -> None:
+        """Delete points from Qdrant. Raises on failure.
+
+        Raises:
+            RuntimeError: If Qdrant is unavailable or delete fails.
+        """
         client = self._require_client()
         if client is None:
-            return
+            raise RuntimeError(f"Qdrant unavailable — cannot delete from '{collection}'")
         try:
             if client.collection_exists(collection):
                 client.delete(
@@ -219,11 +237,19 @@ class VectorDB:
             logger.error("Qdrant delete failed: %s", e)
             self._available = False
             qdrant_circuit_breaker.record_failure()
+            raise RuntimeError(f"Qdrant delete failed: {e}") from e
 
     def list_collections(self) -> list[str]:
+        """List Qdrant collections. Raises on failure.
+
+        Returns:
+            List of collection names.
+        Raises:
+            RuntimeError: If Qdrant is unavailable.
+        """
         client = self._require_client()
         if client is None:
-            return []
+            raise RuntimeError("Qdrant unavailable — cannot list collections")
         try:
             cols = [c.name for c in client.get_collections().collections]
             qdrant_circuit_breaker.record_success()
@@ -232,7 +258,7 @@ class VectorDB:
             logger.error("Qdrant list_collections failed: %s", e)
             self._available = False
             qdrant_circuit_breaker.record_failure()
-            return []
+            raise RuntimeError(f"Qdrant list_collections failed: {e}") from e
 
 
 _vector_db: VectorDB | None = None
