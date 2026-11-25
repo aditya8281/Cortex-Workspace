@@ -12,6 +12,9 @@ from backend.app.core.websocket import manager
 
 logger = logging.getLogger(__name__)
 
+# Max message size: 64KB (prevents OOM from large frames)
+MAX_WS_MESSAGE_SIZE = 64 * 1024
+
 router = APIRouter()
 
 
@@ -49,6 +52,10 @@ async def chat_ws(ws: WebSocket, token: str = Query(None)):
     try:
         while True:
             raw = await ws.receive_text()
+            if len(raw) > MAX_WS_MESSAGE_SIZE:
+                logger.warning("WS message too large (%d bytes), closing", len(raw))
+                await ws.close(code=1009, reason="Message too large")
+                return
             try:
                 msg = json.loads(raw)
             except json.JSONDecodeError:

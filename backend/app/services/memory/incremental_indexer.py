@@ -158,9 +158,13 @@ class IncrementalIndexer:
                         )
                     )
 
+                # Commit per file to avoid losing all progress on partial failure
+                self.db.commit()
+
                 result.files_indexed += 1
                 result.chunks_created += chunk_count
             except Exception as exc:
+                self.db.rollback()
                 logger.warning("Index error (incr): %s — %s", rel_path, exc)
                 result.files_errors += 1
                 if existing:
