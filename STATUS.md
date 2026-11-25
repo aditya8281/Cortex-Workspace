@@ -9,7 +9,7 @@
 | Dimension | Status |
 |-----------|--------|
 | Backend | 2000+ tests passing, 425 files, 46.7k LoC |
-| Frontend | 28 pages (19 real + 9 Coming Soon), 84 components, 17.3k LoC, Next.js 15 |
+| Frontend | 28 pages (19 real + 9 Coming Soon), 84 components, 17.3k LoC, Next.js 15 · runtime API proxy · thinking blocks enabled |
 | Versions | v1.01–v1.08 complete, v1.09 (Planning) next |
 | Redesign | Neural Hub complete — Hub, Dock, ModeShell, NeuralRibbon, GSAP animations |
 | Last commit | `6d99b8f` — docs: add Memory Context Protocol documentation and E2E tests |

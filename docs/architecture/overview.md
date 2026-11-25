@@ -346,6 +346,7 @@ frontend/
 │   │   │   └── consent/            # Consent management
 │   │   ├── system/                 # System health monitoring
 │   │   ├── settings/               # User settings, profile
+│   │   ├── api/[...path]/          # Runtime proxy to the backend (survives port moves)
 │   │   ├── compare/                # Coming Soon — model comparison
 │   │   ├── marketplace/            # Coming Soon
 │   │   ├── notes/                  # Coming Soon
