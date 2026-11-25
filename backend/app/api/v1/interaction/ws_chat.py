@@ -27,22 +27,20 @@ async def chat_ws(ws: WebSocket, token: str = Query(None)):
       {"type": "typing", "conversation_id": 123, "user_id": 456}
       {"type": "stop_typing", "conversation_id": 123, "user_id": 456}
     """
-    # Accept FIRST so the browser sees a 101 with CORS headers
-    await ws.accept()
-
-    token = manager.extract_ws_token(ws, token)  # type: ignore[assignment]
-    if not token:
-        await ws.send_json({"type": "error", "message": "Authentication required"})
-        await ws.close(code=4001)
+    # Verify token BEFORE accepting — prevents unauthenticated connections
+    extracted_token = manager.extract_ws_token(ws, token)
+    if not extracted_token:
+        await ws.close(code=4001, reason="Authentication required")
         return
     try:
-        user_id = await verify_ws_token(token)
+        user_id = await verify_ws_token(extracted_token)
     except Exception:
-        await ws.send_json({"type": "error", "message": "Invalid token or account deleted"})
-        await ws.close(code=4001)
+        await ws.close(code=4001, reason="Invalid token or account deleted")
         return
 
     uid = int(user_id)
+    # Accept only after successful authentication
+    await ws.accept()
     await manager.register(ws, channel="chat", user_id=uid)
 
     # Track which conversations this connection has joined

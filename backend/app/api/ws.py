@@ -29,22 +29,19 @@ router = APIRouter()
 
 @router.websocket("/ws/demo")
 async def websocket_demo(ws: WebSocket) -> None:
-    # Accept FIRST so the browser sees a 101 with CORS headers
-    await ws.accept()
-
     # Accept token from sec-websocket-protocol header (preferred), query param (legacy), or cookie
-    token = manager.extract_ws_token(ws)
-    if not token:
-        await ws.send_json({"type": "error", "message": "Missing authentication token"})
-        await ws.close(code=4001)
+    extracted_token = manager.extract_ws_token(ws)
+    if not extracted_token:
+        await ws.close(code=4001, reason="Missing authentication token")
         return
     try:
-        await verify_ws_token(token)
+        await verify_ws_token(extracted_token)
     except Exception:
-        await ws.send_json({"type": "error", "message": "Invalid token or account deleted"})
-        await ws.close(code=4001)
+        await ws.close(code=4001, reason="Invalid token or account deleted")
         return
 
+    # Accept only after successful authentication
+    await ws.accept()
     await manager.register(ws, channel="demo")
     try:
         while True:

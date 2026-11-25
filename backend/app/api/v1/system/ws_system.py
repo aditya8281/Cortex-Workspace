@@ -83,24 +83,22 @@ async def system_metrics_ws(ws: WebSocket, token: str = Query(None)):
     """Push real-time metrics (every 500ms) and activity logs (every 3s)."""
     logger.info("[ws/system] Connection attempt from %s", ws.client)
 
-    # Accept FIRST so the browser sees a 101 with CORS headers
-    await ws.accept()
-
-    token = manager.extract_ws_token(ws, token)  # type: ignore[assignment]
-    if not token:
+    # Verify token BEFORE accepting — prevents unauthenticated connections
+    extracted_token = manager.extract_ws_token(ws, token)
+    if not extracted_token:
         logger.warning("[ws/system] No token provided")
-        await ws.send_json({"type": "error", "message": "Authentication required"})
-        await ws.close(code=4001)
+        await ws.close(code=4001, reason="Authentication required")
         return
     try:
-        _user_id = await verify_ws_token(token)
+        _user_id = await verify_ws_token(extracted_token)
     except Exception as e:
         logger.warning("[ws/system] Token verification failed: %s", e)
-        await ws.send_json({"type": "error", "message": "Invalid token or account deleted"})
-        await ws.close(code=4001)
+        await ws.close(code=4001, reason="Invalid token or account deleted")
         return
     uid = int(_user_id)
     logger.info("[ws/system] User %s connected", uid)
+    # Accept only after successful authentication
+    await ws.accept()
     await manager.register(ws, channel=f"system:{uid}", user_id=uid)
     tick = 0
     try:
