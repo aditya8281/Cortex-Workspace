@@ -30,6 +30,10 @@ export interface ModelSettings {
   max_concurrent_downloads: number;
   /** Embedding model used to index this user's documents and memories. */
   embedding_model: string | null;
+  /** Chat model used when a conversation does not name one. */
+  default_model: string | null;
+  /** Model used for background work (memory extraction). */
+  background_model: string | null;
 }
 
 export interface InstalledModelLite {
@@ -74,7 +78,7 @@ export const settingsApi = {
     }),
 
   installedModels: () =>
-    apiFetch<{ models: InstalledModelLite[] }>("/models/installed"),
+    apiFetch<{ models: InstalledModelLite[] }>("/models/installed", { noCache: true }),
 
   /** Change the vault password (requires the current account password). */
   changeVaultPassword: (currentPassword: string, vaultPassword: string) =>

@@ -20,6 +20,11 @@ class UserModelSettings(Base):
     # Embedding models are not chat models — they belong here, not in the
     # conversation model picker.
     embedding_model: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    # Chat model used when a conversation does not name one.
+    default_model: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    # Model used for background work (memory extraction, summarisation).
+    # A small model keeps background learning off the GPU the user chats on.
+    background_model: Mapped[str | None] = mapped_column(String(255), nullable=True)
     huggingface_token: Mapped[str | None] = mapped_column(String(255), nullable=True)
     auto_download: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     max_concurrent_downloads: Mapped[int] = mapped_column(Integer, default=2, nullable=False)

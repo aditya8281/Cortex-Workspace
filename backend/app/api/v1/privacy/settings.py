@@ -165,7 +165,10 @@ async def get_model_settings(
     ).scalar_one_or_none()
 
     if not settings_row:
-        return ModelSettingsResponse()
+        return ModelSettingsResponse(
+            default_model=settings.LLM_DEFAULT_MODEL or None,
+            background_model=settings.LLM_BACKGROUND_MODEL or None,
+        )
 
     decrypted_hf_token = settings_row.huggingface_token
     if settings_row.huggingface_token:
@@ -196,6 +199,8 @@ async def get_model_settings(
         "auto_download": settings_row.auto_download,
         "max_concurrent_downloads": settings_row.max_concurrent_downloads,
         "embedding_model": settings_row.embedding_model,
+        "default_model": settings_row.default_model or settings.LLM_DEFAULT_MODEL or None,
+        "background_model": settings_row.background_model or settings.LLM_BACKGROUND_MODEL or None,
     }
 
 
@@ -270,6 +275,8 @@ async def update_model_settings(
         "auto_download": settings_row.auto_download,
         "max_concurrent_downloads": settings_row.max_concurrent_downloads,
         "embedding_model": settings_row.embedding_model,
+        "default_model": settings_row.default_model or settings.LLM_DEFAULT_MODEL or None,
+        "background_model": settings_row.background_model or settings.LLM_BACKGROUND_MODEL or None,
     }
 
 

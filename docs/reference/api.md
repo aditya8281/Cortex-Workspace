@@ -404,3 +404,16 @@ All routes under `/api/v1/` (integration router has no prefix).
 | `RATE_LIMIT_ENABLED` | `True` | Enable rate limiting |
 | `RATE_LIMIT_REQUESTS` | `240` | Max requests per window (general API bucket; credential endpoints keep 10/min) |
 | `RATE_LIMIT_WINDOW_SECONDS` | `60` | Rate limit window duration |
+
+### Per-user model choices
+
+`GET/PUT /api/v1/privacy/models/settings` carries three model fields:
+
+| Field | Meaning |
+|-------|---------|
+| `embedding_model` | Model used to index this user's documents and memories |
+| `default_model` | Chat model used when a conversation does not name one (Settings → Models) |
+| `background_model` | Model used for background work — memory extraction, summarisation (Settings → Models) |
+
+Empty values fall back to the server settings `LLM_DEFAULT_MODEL` and
+`LLM_BACKGROUND_MODEL`.

@@ -14,6 +14,75 @@ import { Skeleton } from "@/shared/ui/Skeleton";
 import { useToast } from "@/shared/ui/Toast";
 import { cn } from "@/shared/lib/utils";
 
+function ModelPicker({
+  label,
+  hint,
+  testId,
+  models,
+  value,
+  onSelect,
+}: {
+  label: string;
+  hint: string;
+  testId: string;
+  models: { model_id: string; display_name: string; capabilities: string[] }[];
+  value: string | null;
+  onSelect: (modelId: string | null) => void;
+}) {
+  return (
+    <div data-testid={testId}>
+      <div className="flex items-center justify-between mb-1.5">
+        <p className="text-xs font-medium text-text-secondary">{label}</p>
+        {value && (
+          <button
+            type="button"
+            onClick={() => onSelect(null)}
+            className="text-[0.625rem] text-text-muted hover:text-text-secondary motion-safe:transition-colors"
+          >
+            Use server default
+          </button>
+        )}
+      </div>
+      <p className="text-[0.625rem] text-text-muted mb-2">{hint}</p>
+      {models.length === 0 ? (
+        <p className="text-xs text-text-muted">
+          No chat model installed. Download one from the Models page.
+        </p>
+      ) : (
+        <div className="space-y-1.5">
+          {models.map((m) => {
+            const active = value === m.model_id;
+            return (
+              <button
+                key={m.model_id}
+                type="button"
+                onClick={() => onSelect(m.model_id)}
+                className={cn(
+                  "w-full flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-lg border text-left",
+                  "motion-safe:transition-colors motion-safe:duration-150",
+                  active
+                    ? "border-accent/40 bg-accent/5"
+                    : "border-border-subtle bg-bg-surface hover:border-border-default",
+                )}
+              >
+                <div className="min-w-0">
+                  <p className="text-sm font-medium text-text-primary truncate">
+                    {m.display_name}
+                  </p>
+                  <p className="text-[0.625rem] font-mono uppercase tracking-wider text-text-muted">
+                    {m.model_id}
+                  </p>
+                </div>
+                {active && <Badge variant="success">Active</Badge>}
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function SettingsPage() {
   const { user, loading, logout } = useAuth();
   const router = useRouter();
@@ -26,6 +95,11 @@ export default function SettingsPage() {
   const [saved, setSaved] = useState(false);
   const [embeddingModel, setEmbeddingModel] = useState<string | null>(null);
   const [embeddingModels, setEmbeddingModels] = useState<
+    { model_id: string; display_name: string; capabilities: string[] }[]
+  >([]);
+  const [defaultModel, setDefaultModel] = useState<string | null>(null);
+  const [backgroundModel, setBackgroundModel] = useState<string | null>(null);
+  const [chatModels, setChatModels] = useState<
     { model_id: string; display_name: string; capabilities: string[] }[]
   >([]);
   const [vaultLocked, setVaultLocked] = useState(true);
@@ -59,9 +133,16 @@ export default function SettingsPage() {
         settingsApi.installedModels(),
       ]);
       setEmbeddingModel(settings.embedding_model ?? null);
+      setDefaultModel(settings.default_model ?? null);
+      setBackgroundModel(settings.background_model ?? null);
       setEmbeddingModels(
         installed.models.filter(
           (m) => m.capabilities.includes("embedding"),
+        ),
+      );
+      setChatModels(
+        installed.models.filter(
+          (m) => !m.capabilities.includes("embedding"),
         ),
       );
     } catch {
@@ -82,6 +163,30 @@ export default function SettingsPage() {
     },
     [],
   );
+
+  const saveDefaultModel = useCallback(async (modelId: string | null) => {
+    try {
+      const updated = await settingsApi.updateModelSettings({
+        default_model: modelId,
+      });
+      setDefaultModel(updated.default_model ?? null);
+      toast("Default chat model updated", "success");
+    } catch {
+      toast("Failed to update the default model", "error");
+    }
+  }, [toast]);
+
+  const saveBackgroundModel = useCallback(async (modelId: string | null) => {
+    try {
+      const updated = await settingsApi.updateModelSettings({
+        background_model: modelId,
+      });
+      setBackgroundModel(updated.background_model ?? null);
+      toast("Background model updated", "success");
+    } catch {
+      toast("Failed to update the background model", "error");
+    }
+  }, [toast]);
 
   const loadVault = useCallback(async () => {
     try {
@@ -271,6 +376,36 @@ export default function SettingsPage() {
         {/* Models Tab — embedding model lives here, not in the chat picker */}
         {activeTab === "models" && (
           <div className="space-y-5">
+            <Card className="p-5">
+              <h2 className="text-title font-semibold text-text-primary mb-1">
+                Chat Models
+              </h2>
+              <p className="text-xs text-text-muted mb-4">
+                Which model answers your conversations, and which one does the
+                background work. A smaller background model keeps memory
+                learning off the GPU your chat uses.
+              </p>
+
+              <div className="space-y-5">
+                <ModelPicker
+                  label="Default chat model"
+                  testId="default-model-picker"
+                  hint="Used whenever a conversation does not pick a model."
+                  models={chatModels}
+                  value={defaultModel}
+                  onSelect={saveDefaultModel}
+                />
+                <ModelPicker
+                  label="Background model"
+                  testId="background-model-picker"
+                  hint="Memory extraction and summarisation. Small and fast is better here."
+                  models={chatModels}
+                  value={backgroundModel}
+                  onSelect={saveBackgroundModel}
+                />
+              </div>
+            </Card>
+
             <Card className="p-5">
               <h2 className="text-title font-semibold text-text-primary mb-1">
                 Embedding Model

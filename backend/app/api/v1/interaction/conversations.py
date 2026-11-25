@@ -158,6 +158,26 @@ async def delete_conversation(
     return {"status": "deleted"}
 
 
+def _user_default_model(user_id: int) -> str | None:
+    """The chat model this user picked in Settings (empty when unset)."""
+    try:
+        from backend.app.db.session import SessionLocal
+        from backend.app.models.privacy.user_settings import UserModelSettings
+
+        db = SessionLocal()
+        try:
+            row = (
+                db.query(UserModelSettings)
+                .filter(UserModelSettings.user_id == user_id)
+                .first()
+            )
+            return (row.default_model if row else None) or None
+        finally:
+            db.close()
+    except Exception:
+        return None
+
+
 # ── Background Generation Task ──────────────────────────────────────
 # Runs independently of any HTTP connection. Chunks are pushed into
 # a StreamBuffer that any number of SSE consumers can read from.
@@ -343,6 +363,15 @@ async def _generate_response_task_impl(
     except Exception:
         is_first_message = False
 
+    # Resolve the model before the message is saved, so the conversation
+    # records the model that actually answers.
+    # A conversation may name a model; otherwise the user's own default
+    # (Settings → Models) is used, and only then the provider's default.
+    requested_model = model
+    if not requested_model or requested_model.casefold() in {"default", "local"}:
+        requested_model = _user_default_model(user_id) or model
+    model = await llm_manager.resolve_model_id(requested_model)
+
     # Save user message (dual-write: DB + filesystem)
     user_tokens = estimate_tokens(user_content)
     user_message_persisted = False
@@ -409,8 +438,7 @@ async def _generate_response_task_impl(
     conv = svc.get(conversation_id, user_id)
     repo_id = conv.repo_id if conv else None
     operational_prompt, tool_rule_tokens = _build_chat_operational_prompt(user_content)
-    resolved_model = await llm_manager.resolve_model_id(model)
-    model = resolved_model
+    resolved_model = model
     model_context_window = await llm_manager.resolve_context_window(resolved_model, db=db)
     output_max_tokens = max(1, settings.LLM_MAX_TOKENS)
     chat_budget = ChatWindowBudget.create(

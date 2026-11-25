@@ -517,7 +517,13 @@ class MemoryExtractionService:
         try:
             # Background learning runs while the user chats — keep it on the
             # small model so it does not compete with the reply for the GPU.
-            background_model = (settings.LLM_BACKGROUND_MODEL or "").strip() or model
+            # Order: the user's own pick (Settings → Models), the server
+            # default, then whatever the caller asked for.
+            background_model = (
+                _user_background_model(user_id)
+                or (settings.LLM_BACKGROUND_MODEL or "").strip()
+                or model
+            )
             resolved_model = await llm_manager.resolve_model_id(background_model)
             result = await llm_manager.chat(
                 [
@@ -1745,6 +1751,26 @@ async def extract_memory_background(
                 db.close()
             except Exception as exc:
                 logger.warning("Background memory extraction session close failed: %s", exc)
+
+
+def _user_background_model(user_id: int) -> str | None:
+    """The background model this user picked in Settings (empty when unset)."""
+    try:
+        from backend.app.db.session import SessionLocal
+        from backend.app.models.privacy.user_settings import UserModelSettings
+
+        db = SessionLocal()
+        try:
+            row = (
+                db.query(UserModelSettings)
+                .filter(UserModelSettings.user_id == user_id)
+                .first()
+            )
+            return (row.background_model if row else None) or None
+        finally:
+            db.close()
+    except Exception:
+        return None
 
 
 def background_jobs_enabled() -> bool:
