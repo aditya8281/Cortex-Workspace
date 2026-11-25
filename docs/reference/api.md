@@ -383,6 +383,10 @@ All routes under `/api/v1/` (integration router has no prefix).
 | `LLM_MODEL_PATH` | — | Path to local GGUF model file |
 | `OLLAMA_BASE_URL` | `http://localhost:11434` | Ollama server URL |
 | `LLM_CONTEXT_SIZE` | `8192` | LLM context window size |
+| `LLM_MAX_TOKENS` | `4096` | Max tokens per generation |
+| `LLM_DEFAULT_MODEL` | _(empty)_ | Model used when the chat names none; empty = provider picks |
+| `LLM_BACKGROUND_MODEL` | _(empty)_ | Model for background work (memory extraction); empty = default chat model |
+| `OLLAMA_CONTEXT_LENGTH` | `0` | Context length Ollama serves; 0 = ask the server |
 | `LLM_GPU_LAYERS` | `0` | GPU layers for llama.cpp |
 | `LLM_BATCH_SIZE` | `2048` | Prompt processing batch size |
 | `LLM_CONCURRENCY` | `4` | Max concurrent LLM requests |

@@ -16,7 +16,7 @@ PostgreSQL 16 with SQLAlchemy 2.0 + Alembic migrations.
 | `user_model_settings` | `x00000000023` | Per-user model preferences |
 | `knowledge_entries` | `t00000000019` | Knowledge base entries (text, vector, category, tags) |
 | `storage_registries` | `e00000000005` | Per-user storage path pointers |
-| `repo_indexes` | `j00000000010` | Repository metadata (FK to users), scan status |
+| `repo_indexes` | `j00000000010` | Repository metadata (FK to users), scan status — unique per `(user_id, repo_path)` so several accounts can index the same folder |
 | `code_chunks` | `j00000000010` | Indexed code with embeddings (FK to repo_indexes) |
 | `graph_nodes` | `m00000000013` | Knowledge graph nodes (type, label, properties, embedding) |
 | `graph_edges` | `m00000000013` | Knowledge graph edges (source, target, relation, weight) |
