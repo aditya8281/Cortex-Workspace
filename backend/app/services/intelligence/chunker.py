@@ -51,15 +51,30 @@ SKIP_DIRS: set[str] = {
 # Marker file — if a directory contains this file, the entire subtree is skipped.
 CORTEXIGNORE = ".cortexignore"
 
+# Extended symbol regex covering:
+# - Python: def, class, @property/@classmethod/@staticmethod (via decorator)
+# - JS/TS: function, class, interface, type, const/let/var arrow functions, get/set accessors
+# - Rust: fn, struct, enum, trait, impl
+# - Go: func, func (r *Receiver)
+# - C/C++: class, struct, enum, function
+# - Java/C#: class, interface, enum, method
+# - Swift: func, class, struct, enum, protocol
+# - Kotlin: fun, class, interface, object
 _SYMBOL_RE = re.compile(
     r"^\s*"
     r"(?:@\w+(?:\([^)]*\))?\s+)*"
-    r"(?:(?:async|export|default|public|private|protected|abstract|static|readonly)\s+)*?"
-    r"(def|function|class|struct|enum|trait|fn|func|type|interface)"
+    r"(?:(?:async|export|default|public|private|protected|abstract|static|readonly|override|virtual)\s+)*?"
+    r"(def|function|class|struct|enum|trait|fn|func|type|interface|impl|protocol|object)"
     r"(?:\s+|\s*\()(\w*)"
 )
 
+# JS/TS getter/setter accessors: get foo() { } / set foo(val) { }
+_GETTER_SETTER_RE = re.compile(r"^\s*(?:async\s+)?(?:get|set)\s+(\w+)\s*\(")
+
 _ARROW_FUNC_RE = re.compile(r"^\s*(?:export\s+)?(?:const|let|var)\s+(\w+)\s*=\s*(?:async\s+)?\([^)]*\)\s*=>")
+
+# Go method with receiver: func (r *Receiver) MethodName(...)
+_GO_METHOD_RE = re.compile(r"^\s*func\s+\([^)]*\)\s+(\w+)\s*\(")
 
 _PYTHON_DECORATED_RE = re.compile(r"^\s*@\w+(?:\([^)]*\))?\s*$")
 
@@ -72,6 +87,11 @@ _TYPE_MAP: dict[str, str] = {
     "struct": "struct",
     "enum": "enum",
     "trait": "trait",
+    "impl": "impl",
+    "protocol": "protocol",
+    "object": "object",
+    "interface": "interface",
+    "type": "type",
 }
 
 
@@ -106,6 +126,14 @@ def _extract_symbol(line: str) -> tuple[str | None, str | None]:
     arrow_m = _ARROW_FUNC_RE.match(line)
     if arrow_m:
         return "function", arrow_m.group(1)
+    # JS/TS getter/setter
+    gs_m = _GETTER_SETTER_RE.match(line)
+    if gs_m:
+        return "accessor", gs_m.group(1)
+    # Go method with receiver
+    go_m = _GO_METHOD_RE.match(line)
+    if go_m:
+        return "method", go_m.group(1)
     return None, None
 
 
@@ -114,8 +142,9 @@ def _is_decorator_line(line: str) -> bool:
 
 
 def _estimate_tokens(text: str) -> int:
-    """Rough token estimation (~4 chars per token)."""
-    return max(1, len(text) // 4)
+    """Count tokens using tiktoken (accurate) with character fallback."""
+    from backend.app.agents.token_counter import count_tokens
+    return count_tokens(text)
 
 
 def chunk_code(content: str, file_path: str, max_tokens: int = 500) -> list[Chunk]:
@@ -162,6 +191,12 @@ def chunk_code(content: str, file_path: str, max_tokens: int = 500) -> list[Chun
 
         sym_type, sym_name = _extract_symbol(line)
 
+        # Handle decorators BEFORE checking for new symbol
+        if pending_decorator:
+            current_chunk.extend(pending_decorator)
+            current_tokens += sum(_estimate_tokens(d) for d in pending_decorator)
+            pending_decorator = []
+
         if sym_type and current_chunk:
             _flush()
             current_start = i
@@ -169,11 +204,6 @@ def chunk_code(content: str, file_path: str, max_tokens: int = 500) -> list[Chun
         if sym_type:
             current_sym_type = sym_type
             current_sym_name = sym_name
-
-        if pending_decorator:
-            current_chunk.extend(pending_decorator)
-            current_tokens += sum(_estimate_tokens(d) for d in pending_decorator)
-            pending_decorator = []
 
         current_chunk.append(line)
         current_tokens += line_tokens

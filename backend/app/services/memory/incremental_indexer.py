@@ -166,14 +166,23 @@ class IncrementalIndexer:
                 if existing:
                     existing.status = "error"
 
-        # --- Deleted file cleanup ---
-        stale_files = set(existing_files.keys()) - set(current_files.keys())
+        result.languages = languages
+
+        # --- Re-scan current files before stale cleanup to avoid race ---
+        # A file could have been added/removed during indexing.
+        # Re-walk to get fresh view before determining what's stale.
+        all_files_fresh = self._walk_repository(path, rules=rules)
+        current_files_fresh: dict[str, Path] = {}
+        for file_path in all_files_fresh:
+            rel = str(file_path.relative_to(path))
+            current_files_fresh[rel] = file_path
+
+        # --- Deleted file cleanup (using fresh snapshot) ---
+        stale_files = set(existing_files.keys()) - set(current_files_fresh.keys())
         for stale_path in stale_files:
             existing = existing_files[stale_path]
             self._remove_file(existing)
             result.files_deleted += 1
-
-        result.languages = languages
 
         repo.total_files = result.files_scanned
         # Count the chunks the repo actually holds. Using chunks_created
@@ -230,13 +239,26 @@ class IncrementalIndexer:
         """Walk repository files, skipping ignored directories.
 
         If rules is provided, applies additional IndexingRules filtering.
+        Symlinks are followed only if explicitly enabled, and all resolved paths
+        are verified to stay within the repository root to prevent escape.
         """
         follow_symlinks = bool(rules and rules._config and rules._config.follow_symlinks)
+        repo_root = path.resolve()
         files: list[Path] = []
         for root, dirs, filenames in path.walk(follow_symlinks=follow_symlinks):
+            # Prune ignored directories
             dirs[:] = [d for d in dirs if d not in SKIP_DIRS and not (root / d / CORTEXIGNORE).exists()]
             for filename in filenames:
                 file_path = Path(root) / filename
+                # Symlink containment check: ensure resolved path stays within repo
+                try:
+                    resolved = file_path.resolve()
+                    if not resolved.is_relative_to(repo_root):
+                        logger.debug("Skipping symlink outside repo root: %s -> %s", file_path, resolved)
+                        continue
+                except (OSError, ValueError):
+                    # If we can't resolve, skip to be safe
+                    continue
                 if file_path.is_file() and file_path.suffix in TRACKED_EXTENSIONS:
                     if rules and not rules.should_index(str(file_path), str(path)):
                         continue
@@ -290,8 +312,12 @@ class IncrementalIndexer:
             db_chunks.append(chunk)
         self.db.flush()
 
-        # Embed and store in vector DB
-        self._embed_chunks(db_chunks)
+        # Embed and store in vector DB — on failure, rollback DB changes
+        try:
+            self._embed_chunks(db_chunks)
+        except Exception:
+            self.db.rollback()
+            raise
 
         return chunks
 
@@ -306,7 +332,9 @@ class IncrementalIndexer:
         if result:
             return result[0]
         repo = self.db.query(RepoIndex).order_by(RepoIndex.id.desc()).first()
-        return repo.id if repo else 0
+        if repo:
+            return repo.id
+        raise ValueError(f"No repository found for file path: {rel_path}")
 
     def _embed_chunks(self, chunks: list[CodeChunk]) -> None:
         """Embed a batch of code chunks and store in vector DB."""
@@ -324,14 +352,17 @@ class IncrementalIndexer:
             self._embed_batch(batch, embedding_svc, vdb)
 
     def _embed_batch(self, chunks: list[CodeChunk], embedding_svc, vdb) -> None:
-        """Embed a batch of code chunks."""
+        """Embed a batch of code chunks and store in vector DB.
+
+        embedding_id is set on chunks ONLY after successful upsert to avoid
+        orphaned embedding_ids if upsert fails.
+        """
         texts = [c.content for c in chunks]
         vectors = embedding_svc.embed_batch(texts)
 
         points = []
         for chunk, vector in zip(chunks, vectors, strict=True):
             embedding_id = embedding_svc.compute_embedding_id(chunk.content)
-            chunk.embedding_id = embedding_id
             points.append(
                 {
                     "id": embedding_id,
@@ -352,4 +383,9 @@ class IncrementalIndexer:
 
         if points:
             vdb.upsert(CODE_COLLECTION, points)
+
+        # Only set embedding_id on chunks AFTER successful upsert
+        for chunk, point in zip(chunks, points, strict=True):
+            chunk.embedding_id = point["id"]
+
         self.db.flush()

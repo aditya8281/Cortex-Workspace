@@ -103,9 +103,17 @@ def _build_weighted_tsquery(
 
     Returns the SQL fragment for ranking, using plainto_tsquery for each
     weighted field and summing the weighted ranks.
+
+    NOTE: `config` keys must be trusted constants (column names), not user input.
     """
     parts: list[str] = []
     for col, weight in config.items():
+        # Validate column name is a safe identifier (alphanumeric + underscore + dots)
+        import re
+        if not re.match(r"^[a-zA-Z_][a-zA-Z0-9_]*(\.[a-zA-Z_][a-zA-Z0-9_]*)*$", col):
+            raise ValueError(f"Invalid column name for tsquery: {col}")
+        if not isinstance(weight, (int, float)):
+            raise ValueError(f"Weight must be numeric, got {type(weight)}")
         parts.append(
             f"ts_rank_cd(to_tsvector('english', COALESCE({col}, '')), "
             f"plainto_tsquery('english', :query), 32) * {weight}"
@@ -115,6 +123,8 @@ def _build_weighted_tsquery(
 
 def _safe_snippet_length(length: int) -> int:
     """Clamp snippet_length to a safe range to prevent SQL injection."""
+    if not isinstance(length, int):
+        raise TypeError("snippet_length must be int")
     return max(60, min(length, 1000))
 
 

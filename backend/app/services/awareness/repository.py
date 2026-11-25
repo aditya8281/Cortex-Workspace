@@ -164,14 +164,17 @@ class RepoScanner:
             self._embed_batch(batch, embedding_svc, vdb)
 
     def _embed_batch(self, chunks: list[CodeChunk], embedding_svc, vdb) -> None:
-        """Embed a batch of code chunks."""
+        """Embed a batch of code chunks.
+
+        embedding_id is set on chunks ONLY after successful upsert to avoid
+        orphaned embedding_ids if upsert fails.
+        """
         texts = [c.content for c in chunks]
         vectors = embedding_svc.embed_batch(texts)
 
         points = []
         for chunk, vector in zip(chunks, vectors, strict=True):
             embedding_id = embedding_svc.compute_embedding_id(chunk.content)
-            chunk.embedding_id = embedding_id
             points.append(
                 {
                     "id": embedding_id,
@@ -192,6 +195,10 @@ class RepoScanner:
 
         if points:
             vdb.upsert(CODE_COLLECTION, points)
+
+        # Only set embedding_id on chunks AFTER successful upsert
+        for chunk, point in zip(chunks, points, strict=True):
+            chunk.embedding_id = point["id"]
         self.db.flush()
 
     def get_repo_status(self, repo_id: int) -> RepoStatus | None:

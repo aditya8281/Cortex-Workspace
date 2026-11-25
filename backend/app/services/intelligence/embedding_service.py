@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import logging
 import threading
 import warnings
@@ -26,6 +27,37 @@ class EmbeddingService:
         self._tokenizer = None
         self._load_failed = False
         self._backend: str | None = None  # "onnx" | "ollama" | "mock"
+        # Dedicated event loop thread for running async from sync
+        self._loop_thread: threading.Thread | None = None
+        self._loop: asyncio.AbstractEventLoop | None = None
+        self._loop_ready = threading.Event()
+        self._tokenizer_lock = threading.Lock()
+
+    def _ensure_loop(self) -> asyncio.AbstractEventLoop:
+        """Get or create the dedicated event loop for async operations."""
+        if self._loop is not None and not self._loop.is_closed():
+            return self._loop
+
+        def _run_loop(loop: asyncio.AbstractEventLoop):
+            asyncio.set_event_loop(loop)
+            self._loop_ready.set()
+            loop.run_forever()
+
+        self._loop = asyncio.new_event_loop()
+        self._loop_thread = threading.Thread(target=_run_loop, args=(self._loop,), daemon=True)
+        self._loop_thread.start()
+        self._loop_ready.wait(timeout=5.0)
+        return self._loop
+
+    def _shutdown_loop(self) -> None:
+        """Shutdown the dedicated event loop."""
+        if self._loop is not None:
+            self._loop.call_soon_threadsafe(self._loop.stop)
+        if self._loop_thread is not None:
+            self._loop_thread.join(timeout=5.0)
+        self._loop = None
+        self._loop_thread = None
+        self._loop_ready.clear()
 
     def _load_model(self) -> None:
         if self._backend is not None:
@@ -40,6 +72,8 @@ class EmbeddingService:
                 self._model = ort.InferenceSession(model_path)
                 self._backend = "onnx"
                 logger.info("Loaded ONNX model from %s", model_path)
+                # Pre-load tokenizer for thread-safety
+                self._load_tokenizer()
                 # Verify tokenizer works (detect stub tokenizers)
                 test_inputs = self._tokenize("test")
                 if test_inputs.get("input_ids") == [[0]] and test_inputs.get("attention_mask") == [[1]]:
@@ -126,20 +160,10 @@ class EmbeddingService:
         raise RuntimeError("No real embedding backend available")
 
     def _run_async(self, coro):
-        """Run an async coroutine from sync context safely."""
-        import asyncio
-
-        try:
-            loop = asyncio.get_running_loop()
-        except RuntimeError:
-            loop = None
-        if loop and loop.is_running():
-            import concurrent.futures
-
-            with concurrent.futures.ThreadPoolExecutor() as pool:
-                future = pool.submit(asyncio.run, coro)
-                return future.result()
-        return asyncio.run(coro)
+        """Run an async coroutine from sync context using dedicated event loop."""
+        loop = self._ensure_loop()
+        future = asyncio.run_coroutine_threadsafe(coro, loop)
+        return future.result()
 
     async def _embed_via_ollama(self, texts: list[str], model: str | None = None) -> list[list[float]]:
         if not ollama_circuit_breaker.allow_request():
@@ -182,9 +206,11 @@ class EmbeddingService:
             return payload["embedding"]
         raise RuntimeError(f"Unexpected Ollama embedding response keys: {sorted(payload)}")
 
-    def _tokenize(self, text: str) -> dict[str, Any]:
-        """Tokenize text for ONNX model. Raises RuntimeError if tokenizer not loaded."""
-        if self._tokenizer is None:
+    def _load_tokenizer(self) -> None:
+        """Load the tokenizer for ONNX model. Thread-safe."""
+        with self._tokenizer_lock:
+            if self._tokenizer is not None:
+                return
             try:
                 from transformers import AutoTokenizer  # type: ignore
 
@@ -194,6 +220,10 @@ class EmbeddingService:
             except Exception as e:
                 raise RuntimeError(f"Failed to load tokenizer: {e}")
 
+    def _tokenize(self, text: str) -> dict[str, Any]:
+        """Tokenize text for ONNX model. Raises RuntimeError if tokenizer not loaded."""
+        # Ensure tokenizer is loaded (thread-safe)
+        self._load_tokenizer()
         if self._tokenizer is None:
             raise RuntimeError("Tokenizer not loaded")
         encoded = self._tokenizer(text, return_tensors="np", padding=True, truncation=True, max_length=512)
