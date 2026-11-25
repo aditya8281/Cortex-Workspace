@@ -75,11 +75,16 @@ const PROBE = "/tmp/vault_user_report_probe.txt";
   await (await page.$("button:has-text('Add folder')")).click();
   await page.waitForTimeout(1200);
   await (await page.$('input[placeholder*="/home/you/Documents"]')).fill(OUTSIDE);
-  await (await page.$("button:has-text('Go')")).click();
+  await (await page.$("button:has-text('Browse')")).click();
   await page.waitForTimeout(2000);
   t = (await page.textContent("body")).replace(/\s+/g, " ");
   console.log("4 BRAIN outside path rejected:", /outside your storage root|Path does not exist/i.test(t));
-  await (await page.$("button:has-text('Index this folder')")).click();
+  const indexBtn = await page.$("button:has-text('Index \"domains\"')");
+  if (indexBtn) {
+    await indexBtn.click();
+  } else {
+    await (await page.$("button:has-text('Index this folder')")).click();
+  }
   await page.waitForTimeout(9000);
   t = (await page.textContent("body")).replace(/\s+/g, " ");
   console.log("5 BRAIN folder added:", /Added .* indexing|domains/.test(t));

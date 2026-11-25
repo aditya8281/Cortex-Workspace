@@ -218,3 +218,25 @@ The upload worked (200, ciphertext on disk) but the modal closed on success, so
 there was no confirmation — it looked like nothing happened. The modal now stays
 open and shows "Uploaded <name> (<size>) — encrypted"; failures show the server
 message in red and keep the selected file.
+
+### Brain folder picker rewrite (user feedback)
+
+> "the writing and selecting folder is not working correctly, what is the job for
+> that go button, and when I add from suggestions and then change that path it
+> leads to nothing and my changes were overwritten"
+
+The path input and the browsing listing were two different sources of truth: the
+primary button indexed `browsePath`, so anything typed into the input was
+ignored (and "Go" only moved the listing). Now:
+
+* the input is the source of truth — the button reads **Index "<folder>"** and
+  indexes exactly what is typed, no "Go" click needed;
+* "Go" became **Browse** and only moves the listing — it never changes the
+  target, so a path typed after browsing is not overwritten;
+* opening a folder from the list sets the input to that folder;
+* the input starts on the user's storage root, and the listing shows which
+  folder it is showing.
+
+The browse endpoint also recreates a missing storage root instead of 404 — a
+fresh account (or one whose directory was cleaned up) could not open the picker
+at all.

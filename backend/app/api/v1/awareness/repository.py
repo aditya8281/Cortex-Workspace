@@ -69,7 +69,15 @@ def browse_directories(
 
     target = Path(path).expanduser().resolve() if path else storage_root
     if not target.is_dir():
-        raise HTTPException(status_code=404, detail=f"Not a directory: {target}")
+        # The user's own storage root may be missing (fresh account, cleaned
+        # up by hand, restored from a backup) — recreate it rather than fail.
+        if target == storage_root:
+            try:
+                target.mkdir(parents=True, exist_ok=True)
+            except OSError as exc:
+                raise HTTPException(status_code=403, detail=f"Cannot create {target}: {exc}")
+        else:
+            raise HTTPException(status_code=404, detail=f"Not a directory: {target}")
 
     entries: list[BrowseEntry] = []
     try:

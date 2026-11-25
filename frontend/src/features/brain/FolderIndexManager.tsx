@@ -117,11 +117,11 @@ export function FolderIndexManager({ onChanged }: { onChanged?: () => void }) {
   const openBrowse = useCallback(async () => {
     setBrowseOpen(true);
     setBrowseLoading(true);
-    setPathInput("");
     try {
       const res = await apiFetch<BrowseResponse>(`${FOLDERS_API}/browse`);
       setBrowseData(res);
       setBrowsePath(res.path);
+      setPathInput(res.path);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to browse storage");
     } finally {
@@ -129,6 +129,7 @@ export function FolderIndexManager({ onChanged }: { onChanged?: () => void }) {
     }
   }, []);
 
+  /** List the contents of *path* — browsing only; it never changes the target. */
   const browseTo = useCallback(async (path: string) => {
     setBrowseLoading(true);
     try {
@@ -137,13 +138,21 @@ export function FolderIndexManager({ onChanged }: { onChanged?: () => void }) {
       );
       setBrowseData(res);
       setBrowsePath(res.path);
-      setPathInput(res.path);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to open folder");
     } finally {
       setBrowseLoading(false);
     }
   }, []);
+
+  /** Open a listed folder: browse into it and make it the indexing target. */
+  const openFolder = useCallback(
+    async (path: string) => {
+      setPathInput(path);
+      await browseTo(path);
+    },
+    [browseTo],
+  );
 
   const addFolder = useCallback(
     async (path: string) => {
@@ -398,8 +407,8 @@ export function FolderIndexManager({ onChanged }: { onChanged?: () => void }) {
       <Modal open={browseOpen} onClose={() => setBrowseOpen(false)} title="Choose a folder to index">
         <div className="space-y-3">
           <p className="text-xs text-text-muted">
-            Type any folder on this machine — it does not have to be inside
-            your storage root — or browse the list below.
+            Any folder on this machine works — it does not have to be inside
+            your storage root. The path below is what gets indexed.
           </p>
 
           <div className="flex gap-2">
@@ -407,17 +416,20 @@ export function FolderIndexManager({ onChanged }: { onChanged?: () => void }) {
               value={pathInput}
               onChange={(e) => setPathInput(e.target.value)}
               placeholder="/home/you/Documents/notes"
+              aria-label="Folder path to index"
             />
             <Button
               size="sm"
+              variant="ghost"
               disabled={browseLoading || !pathInput.trim()}
               onClick={() => browseTo(pathInput.trim())}
             >
-              Go
+              Browse
             </Button>
           </div>
           <p className="text-[0.625rem] text-text-muted">
             Storage root: {browseData?.storage_root ?? "—"}
+            {browsePath ? ` · showing ${browsePath}` : ""}
           </p>
 
           <div className="max-h-72 overflow-y-auto rounded-lg border border-border-subtle">
@@ -440,7 +452,7 @@ export function FolderIndexManager({ onChanged }: { onChanged?: () => void }) {
                     )}
                   </div>
                   {e.is_dir ? (
-                    <Button size="sm" variant="ghost" onClick={() => browseTo(e.path)}>
+                    <Button size="sm" variant="ghost" onClick={() => openFolder(e.path)}>
                       Open
                     </Button>
                   ) : (
@@ -468,10 +480,14 @@ export function FolderIndexManager({ onChanged }: { onChanged?: () => void }) {
               </Button>
               <Button
                 size="sm"
-                disabled={adding || !browsePath}
-                onClick={() => browsePath && addFolder(browsePath)}
+                disabled={adding || !pathInput.trim()}
+                onClick={() => addFolder(pathInput.trim())}
               >
-                {adding ? "Adding…" : "Index this folder"}
+                {adding
+                  ? "Adding…"
+                  : pathInput.trim()
+                    ? `Index "${pathInput.trim().split("/").filter(Boolean).pop() ?? pathInput.trim()}"`
+                    : "Index this folder"}
               </Button>
             </div>
           </div>
