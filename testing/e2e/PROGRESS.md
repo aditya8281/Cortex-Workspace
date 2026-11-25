@@ -260,3 +260,10 @@ Measured: backend endpoints 1–25 ms (system metrics 195 ms), tab switch ~100 m
 warm (1–2.5 s the first time in dev mode — that is Next.js compiling the route,
 not app work). The real wall is the model: qwen3:8b runs ≈13 tokens/s on this
 machine, so a 4096-token answer takes ~5 minutes.
+
+### Fast model installed
+
+`qwen3:1.7b` (1.36 GB) pulled — **27.9 tok/s vs 8.4 tok/s for qwen3:8b (3.3×)**.
+A 4096-token answer: ~2.4 min instead of ~8.2 min. Both models report
+`completion, tools, thinking`, so the chat picker offers the fast one and the
+thinking block works with it.
