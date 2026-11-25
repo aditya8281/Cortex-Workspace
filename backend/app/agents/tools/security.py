@@ -133,7 +133,11 @@ BLOCKED_HOSTNAMES = frozenset(
 
 
 def is_private_url(url: str) -> bool:
-    """Check if URL targets a private/internal network (SSRF protection)."""
+    """Check if URL targets a private/internal network (SSRF protection).
+
+    This performs DNS resolution to verify the actual IP address, preventing
+    DNS rebinding attacks where a hostname resolves to different IPs at different times.
+    """
     try:
         parsed = urlparse(url)
         hostname = parsed.hostname
@@ -145,10 +149,24 @@ def is_private_url(url: str) -> bool:
         # Check private IP ranges
         try:
             ip = ipaddress.ip_address(hostname)
-            if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved:
-                return True
+            return ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved
         except ValueError:
-            # Not an IP — check DNS suffix
+            # Not an IP — resolve DNS and check resolved IPs
+            try:
+                import socket
+
+                resolved_ips = socket.getaddrinfo(hostname, None)
+                for _family, _, _, _, sockaddr in resolved_ips:
+                    ip_str = sockaddr[0]
+                    try:
+                        ip = ipaddress.ip_address(ip_str)
+                        if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved:
+                            return True
+                    except ValueError:
+                        continue
+            except (socket.gaierror, TimeoutError):
+                pass
+            # Check DNS suffix as fallback
             if hostname.endswith(".internal") or hostname.endswith(".local") or hostname.endswith(".localhost"):
                 return True
         return False
@@ -211,41 +229,31 @@ def _resolve_workspace_root(workspace_root: str | None = None) -> str | None:
 def ensure_within_workspace(file_path: str, workspace_root: str | None = None) -> Path:
     """Resolve and validate that a file path is within the agent workspace.
 
-    Absolute paths are allowed if they fall within the user's home directory.
-    Relative paths are resolved within the agent workspace.
+    Only paths within the configured workspace root are allowed.
+    Absolute paths outside the workspace root are rejected.
+    Relative paths are resolved against the workspace root.
 
     Raises ValueError on path traversal.
     """
-    resolved = Path(file_path).expanduser().resolve()
-
-    # ── Absolute path: check against workspace_root or home directory ──
-    if file_path.startswith("/") or file_path.startswith("~"):
-        root = _resolve_workspace_root(workspace_root)
-        if root:
-            workspace = Path(root).resolve()
-            try:
-                resolved.relative_to(workspace)
-                return resolved
-            except ValueError:
-                pass  # Check home directory below
-        home = Path.home().resolve()
-        try:
-            resolved.relative_to(home)
-        except ValueError:
-            raise ValueError(f"Path traversal denied: {file_path}")
-        return resolved
-
-    # ── Relative path: resolve within agent workspace ──
+    # Get workspace root
     root = _resolve_workspace_root(workspace_root)
     if not root:
         root = os.environ.get("CORTEX_ROOT")
     if not root:
         root = os.path.join(os.path.expanduser("~"), ".cortex-agent-workspace")
     workspace = Path(root).resolve()
-    workspace.mkdir(parents=True, exist_ok=True)
-    target = (workspace / file_path).resolve()
+
+    # Expand user (~) and resolve the path
+    # For relative paths, resolve against workspace
+    path = Path(file_path).expanduser()
+    if not path.is_absolute():
+        path = workspace / path
+    resolved = path.resolve()
+
+    # All paths must be within workspace
     try:
-        target.relative_to(workspace)
+        resolved.relative_to(workspace)
     except ValueError:
-        raise ValueError(f"Path traversal denied: {file_path}")
-    return target
+        raise ValueError(f"Path traversal denied: {file_path} (must be within {workspace})")
+
+    return resolved

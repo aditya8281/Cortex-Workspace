@@ -753,6 +753,12 @@ async def web_search(query: str, max_results: int = 5) -> str:
     max_results = min(max_results, 10)
 
     def _fetch(url: str, timeout: int = 8) -> str | None:
+        # SSRF protection: check URL before fetching
+        if any(url.lower().startswith(s) for s in BLOCKED_URL_SCHEMES):
+            return None
+        if _is_private_url(url):
+            return None
+
         try:
             req = _ureq.Request(
                 url,
@@ -777,7 +783,13 @@ async def web_search(query: str, max_results: int = 5) -> str:
         if amp_pos != -1:
             encoded = encoded[:amp_pos]
         try:
-            return _uparse.unquote(encoded)
+            real_url = _uparse.unquote(encoded)
+            # SSRF protection: validate the resolved redirect URL
+            if any(real_url.lower().startswith(s) for s in BLOCKED_URL_SCHEMES):
+                return ddg_url
+            if _is_private_url(real_url):
+                return ddg_url
+            return real_url
         except Exception:
             return ddg_url
 
@@ -865,6 +877,11 @@ async def web_search(query: str, max_results: int = 5) -> str:
                     _re.DOTALL,
                 ):
                     url = _uparse.unquote(m.group(1))
+                    # SSRF protection for Google result URLs
+                    if any(url.lower().startswith(s) for s in BLOCKED_URL_SCHEMES):
+                        continue
+                    if _is_private_url(url):
+                        continue
                     title = _re.sub(r"<[^>]+>", "", m.group(2)).strip()
                     if (
                         title

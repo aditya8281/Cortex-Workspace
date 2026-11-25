@@ -259,7 +259,13 @@ class LongTermMemoryService:
         if category:
             q = q.filter(LongTermMemory.category == category)
         if query:
-            q = q.filter(LongTermMemory.title.ilike(f"%{query}%") | LongTermMemory.content.ilike(f"%{query}%"))
+            # Escape wildcards to prevent SQL injection / logic bypass
+            safe_query = query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+            like_pattern = f"%{safe_query}%"
+            q = q.filter(
+                LongTermMemory.title.ilike(like_pattern, escape="\\")
+                | LongTermMemory.content.ilike(like_pattern, escape="\\")
+            )
         results = q.order_by(LongTermMemory.confidence.desc()).limit(limit).all()
 
         # Filesystem fallback: if Postgres returned nothing, try filesystem

@@ -760,8 +760,11 @@ def export_vault_items(db: Session, user_id: int, paths: list[str], destination_
 
     dest_path = Path(os.path.expanduser(destination_dir)).resolve()
 
-    home_dir = os.path.expanduser("~")
-    if not str(dest_path).startswith(home_dir):
+    home_dir = Path(os.path.expanduser("~")).resolve()
+    # Use is_relative_to for safe path containment check (prevents symlink bypass)
+    try:
+        dest_path.relative_to(home_dir)
+    except ValueError:
         raise HTTPException(status_code=400, detail="Export destination must be within home directory")
 
     if not dest_path.exists() or not dest_path.is_dir():

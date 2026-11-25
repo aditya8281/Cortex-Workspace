@@ -4,12 +4,16 @@ import asyncio
 import logging
 
 from backend.app.agents.token_counter import count_message_tokens, count_tokens
+from backend.app.core.circuit_breaker import ollama_circuit_breaker
 from backend.app.core.config import settings
 from backend.app.services.intelligence.llm.llama_cpp import LlamaCppProvider
 from backend.app.services.intelligence.llm.ollama import OllamaProvider
 from backend.app.services.intelligence.llm.provider import LLMMessage, LLMModelInfo, LLMProvider, LLMResponse
 
 logger = logging.getLogger(__name__)
+
+# Circuit breaker for llama.cpp provider
+llama_cpp_circuit_breaker = ollama_circuit_breaker.__class__(failure_threshold=3, recovery_timeout=15.0)
 
 
 class LLMManager:
@@ -191,6 +195,15 @@ class LLMManager:
         return any(kw in msg for kw in ("connection", "timeout", "connect", "eof", "reset"))
 
     async def _check_available(self, provider: LLMProvider) -> bool:
+        # Check circuit breaker first
+        provider_name = getattr(provider, "provider_name", lambda: "unknown")()
+        if "ollama" in provider_name.lower() and not ollama_circuit_breaker.allow_request():
+            logger.debug("Ollama circuit breaker OPEN — skipping availability check")
+            return False
+        elif "llama" in provider_name.lower() and "cpp" in provider_name.lower() and not llama_cpp_circuit_breaker.allow_request():
+            logger.debug("Llama.cpp circuit breaker OPEN — skipping availability check")
+            return False
+
         try:
             if isinstance(provider, OllamaProvider):
                 return await provider.is_available()
@@ -241,6 +254,12 @@ class LLMManager:
 
         for attempt in range(max_retries + 1):
             try:
+                # Check circuit breaker before making the call
+                if is_ollama and not ollama_circuit_breaker.allow_request():
+                    raise RuntimeError("Ollama circuit breaker OPEN — service unavailable")
+                elif is_llamacpp and not llama_cpp_circuit_breaker.allow_request():
+                    raise RuntimeError("Llama.cpp circuit breaker OPEN — service unavailable")
+
                 result = await provider.chat_direct(  # type: ignore[attr-defined]
                     messages=messages,
                     model=model,
@@ -275,6 +294,12 @@ class LLMManager:
                 except Exception:
                     logger.debug("Failed to record LLM usage tracking", exc_info=True)
 
+                # Record circuit breaker success
+                if is_ollama:
+                    ollama_circuit_breaker.record_success()
+                elif is_llamacpp:
+                    llama_cpp_circuit_breaker.record_success()
+
                 return LLMResponse(
                     content=result["content"],
                     model=result.get("model", "unknown"),
@@ -284,6 +309,12 @@ class LLMManager:
                 )
             except Exception as e:
                 last_error = e
+                # Record circuit breaker failure
+                if is_ollama:
+                    ollama_circuit_breaker.record_failure()
+                elif is_llamacpp:
+                    llama_cpp_circuit_breaker.record_failure()
+
                 if attempt < max_retries and self._is_retryable(e):
                     delay = 2**attempt
                     logger.warning(
@@ -296,6 +327,12 @@ class LLMManager:
                     await asyncio.sleep(delay)
                 else:
                     break
+
+        # Record final failure
+        if is_ollama:
+            ollama_circuit_breaker.record_failure()
+        elif is_llamacpp:
+            llama_cpp_circuit_breaker.record_failure()
 
         self._total_errors += 1
         raise RuntimeError(f"LLM chat failed after {max_retries + 1} attempts: {last_error}") from last_error
@@ -316,9 +353,18 @@ class LLMManager:
         async with self._semaphore:
             provider = await self._get_active()
         provider_name = getattr(provider, "provider_name", lambda: "unknown")()
+        is_ollama = "ollama" in provider_name.lower()
+        is_llamacpp = "llama" in provider_name.lower() and "cpp" in provider_name.lower()
+
+        # Check circuit breaker
+        if is_ollama and not ollama_circuit_breaker.allow_request():
+            raise RuntimeError("Ollama circuit breaker OPEN — service unavailable")
+        elif is_llamacpp and not llama_cpp_circuit_breaker.allow_request():
+            raise RuntimeError("Llama.cpp circuit breaker OPEN — service unavailable")
+
         logger.info(
             "═══ INFERENCE TOOL CALL [%s] ═══ provider=%s model=%s message_count=%d",
-            "🟢 OLLAMA" if "ollama" in provider_name.lower() else "🔵 LLAMA.CPP",
+            "🟢 OLLAMA" if is_ollama else "🔵 LLAMA.CPP",
             provider_name,
             model or "default",
             len(messages),
@@ -335,6 +381,12 @@ class LLMManager:
                 max_tokens=max_tokens,
                 temperature=temperature,
             )
+            # Record circuit breaker success
+            if is_ollama:
+                ollama_circuit_breaker.record_success()
+            elif is_llamacpp:
+                llama_cpp_circuit_breaker.record_success()
+
             self._total_requests += 1
             self._total_prompt_tokens += result.get("tokens_prompt", 0)
             self._total_completion_tokens += result.get("tokens_completion", 0)
@@ -342,6 +394,11 @@ class LLMManager:
         except NotImplementedError:
             return None
         except Exception as e:
+            # Record circuit breaker failure
+            if is_ollama:
+                ollama_circuit_breaker.record_failure()
+            elif is_llamacpp:
+                llama_cpp_circuit_breaker.record_failure()
             logger.warning("Native tool calling failed, falling back: %s", e)
             return None
 
@@ -358,6 +415,13 @@ class LLMManager:
         provider_name = getattr(provider, "provider_name", lambda: "unknown")()
         is_ollama = "ollama" in provider_name.lower()
         is_llamacpp = "llama" in provider_name.lower() and "cpp" in provider_name.lower()
+
+        # Check circuit breaker
+        if is_ollama and not ollama_circuit_breaker.allow_request():
+            raise RuntimeError("Ollama circuit breaker OPEN — service unavailable")
+        elif is_llamacpp and not llama_cpp_circuit_breaker.allow_request():
+            raise RuntimeError("Llama.cpp circuit breaker OPEN — service unavailable")
+
         inference_label = "🟢 OLLAMA" if is_ollama else "🔵 LLAMA.CPP" if is_llamacpp else "⚪ UNKNOWN"
         logger.info(
             "═══ INFERENCE STREAM [%s] ═══ provider=%s model=%s messages=%d max_tokens=%d",
@@ -373,6 +437,12 @@ class LLMManager:
         for attempt in range(max_retries + 1):
             full_response = ""
             try:
+                # Check circuit breaker before each attempt
+                if is_ollama and not ollama_circuit_breaker.allow_request():
+                    raise RuntimeError("Ollama circuit breaker OPEN — service unavailable")
+                elif is_llamacpp and not llama_cpp_circuit_breaker.allow_request():
+                    raise RuntimeError("Llama.cpp circuit breaker OPEN — service unavailable")
+
                 async for chunk in provider.chat_stream(  # type: ignore[attr-defined]
                     [{"role": m.role, "content": m.content} for m in messages],
                     tools=[],
@@ -419,9 +489,22 @@ class LLMManager:
                             db.close()
                 except Exception:
                     logger.debug("Failed to record LLM stream usage tracking", exc_info=True)
+
+                # Record circuit breaker success
+                if is_ollama:
+                    ollama_circuit_breaker.record_success()
+                elif is_llamacpp:
+                    llama_cpp_circuit_breaker.record_success()
+
                 return
             except Exception as e:
                 last_error = e
+                # Record circuit breaker failure
+                if is_ollama:
+                    ollama_circuit_breaker.record_failure()
+                elif is_llamacpp:
+                    llama_cpp_circuit_breaker.record_failure()
+
                 if attempt < max_retries and self._is_retryable(e):
                     delay = 2**attempt
                     logger.warning(
@@ -434,6 +517,12 @@ class LLMManager:
                     await asyncio.sleep(delay)
                 else:
                     break
+
+        # Record final failure
+        if is_ollama:
+            ollama_circuit_breaker.record_failure()
+        elif is_llamacpp:
+            llama_cpp_circuit_breaker.record_failure()
 
         self._total_errors += 1
         raise RuntimeError(f"LLM stream failed after {max_retries + 1} attempts: {last_error}") from last_error

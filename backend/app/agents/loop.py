@@ -115,6 +115,10 @@ COMPACTION_THRESHOLD = settings.AGENT_COMPACTION_THRESHOLD
 DEFAULT_CONTEXT_WINDOW = settings.AGENT_DEFAULT_CONTEXT_WINDOW
 _SYSTEM_PROMPT = settings.AGENT_PROTOCOL_PROMPT  # fallback if protocol unavailable
 
+# Hard safety limits (cannot be exceeded by config)
+MAX_TOTAL_TOOL_CALLS = 100  # Absolute cap on tool calls per agent run
+MAX_COMPACTION_RETRIES = 2  # Max compactions per run before truncating instead
+
 
 async def agent_loop(
     message: str,
@@ -145,6 +149,10 @@ async def agent_loop(
         AgentEvent instances: AgentMessage, ToolCall, ToolResult, ToolDenied,
         Compaction, Thinking, Done.
     """
+    # Validate safety parameters
+    if max_iterations < 1:
+        raise ValueError(f"max_iterations must be >= 1, got {max_iterations}")
+
     # Resolve LLM chat function
     if llm_chat is None:
         llm_chat = llm_manager.chat
@@ -198,10 +206,17 @@ async def agent_loop(
     # Track iterations for tool policy iteration-awareness
     iteration = 0
     tool_calls_summary: list[dict[str, Any]] = []
+    total_tool_calls = 0  # Track total tool calls across all iterations
+    compaction_retries = 0  # Track compaction attempts to prevent infinite recursion
 
     # 5. Main streaming loop
     while iteration < max_iterations:
         iteration += 1
+
+        # Safety check: hard cap on total tool calls
+        if total_tool_calls >= MAX_TOTAL_TOOL_CALLS:
+            yield Thinking(text=f"Reached maximum tool calls ({MAX_TOTAL_TOOL_CALLS}) — forcing answer")
+            break
 
         # Check stall detection
         if stall_detector.is_stalled():
@@ -227,19 +242,28 @@ async def agent_loop(
         # Check compaction need
         token_est = estimate_token_count(history, approx_chars_per_token=4.0)
         if token_est > int(remaining_tokens * COMPACTION_THRESHOLD):
-            yield Thinking(text=f"Context at ~{token_est} tokens — compacting")
-            summary = await compact_context(history, llm_chat=llm_chat, model=resolved_model)
-            yield Compaction(summary=summary)
-            # Replace history with compacted version
-            # Preserve the original user message so the LLM knows its task
-            user_msg = (
-                history[0] if history and history[0].get("role") == "user" else {"role": "user", "content": message}
-            )
-            history = [
-                {"role": "system", "content": f"Previous context summary:\n{summary}"},
-                user_msg,
-            ]
-            token_est = 0
+            # Prevent infinite compaction recursion
+            if compaction_retries >= MAX_COMPACTION_RETRIES:
+                yield Thinking(text=f"Max compactions ({MAX_COMPACTION_RETRIES}) reached — truncating history instead")
+                # Keep only the system prompt, user message, and last 3 exchanges
+                keep_count = min(7, len(history))  # system + user + 3 exchanges = 7
+                history = history[:1] + history[-keep_count:] if len(history) > keep_count else history
+                token_est = 0
+            else:
+                yield Thinking(text=f"Context at ~{token_est} tokens — compacting")
+                summary = await compact_context(history, llm_chat=llm_chat, model=resolved_model)
+                yield Compaction(summary=summary)
+                compaction_retries += 1
+                # Replace history with compacted version
+                # Preserve the original user message so the LLM knows its task
+                user_msg = (
+                    history[0] if history and history[0].get("role") == "user" else {"role": "user", "content": message}
+                )
+                history = [
+                    {"role": "system", "content": f"Previous context summary:\n{summary}"},
+                    user_msg,
+                ]
+                token_est = 0
 
         try:
             # Call LLM
@@ -326,6 +350,7 @@ async def agent_loop(
                         )
                         stall_detector.record_call(tool_name, tool_args)
                         tool_calls_summary.append({"name": tool_name, "args": tool_args})
+                        total_tool_calls += 1
                     except ValueError as exc:
                         error_msg = f"Tool '{tool_name}' not found"
                         yield ToolResult(name=tool_name, result=error_msg)
