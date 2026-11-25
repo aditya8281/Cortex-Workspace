@@ -77,6 +77,15 @@ function formatLanguages(value: unknown): string {
 
 const FOLDERS_API = "/awareness/repos";
 
+/** Statuses that mean the background job has finished (one way or another). */
+const TERMINAL_STATUSES = ["completed", "failed", "error", "idle"];
+
+interface IndexProgress {
+  indexed: number;
+  total_files: number;
+  errors: number;
+}
+
 async function listFolders(): Promise<IndexedFolder[]> {
   const res = await apiFetch<{ repos: IndexedFolder[] }>(FOLDERS_API);
   return res.repos ?? [];
@@ -89,6 +98,7 @@ export function FolderIndexManager({ onChanged }: { onChanged?: () => void }) {
   const [busyId, setBusyId] = useState<number | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [structures, setStructures] = useState<Record<number, RepoStructure>>({});
+  const [progress, setProgress] = useState<Record<number, IndexProgress>>({});
 
   // Browse dialog state
   const [browseOpen, setBrowseOpen] = useState(false);
@@ -113,6 +123,52 @@ export function FolderIndexManager({ onChanged }: { onChanged?: () => void }) {
   useEffect(() => {
     reload();
   }, [reload]);
+
+  /**
+   * Indexing runs on the backend, so it keeps going when the user switches
+   * tabs. Poll the folders that are still working so the progress is visible
+   * when they come back — and stop polling once everything is done.
+   */
+  useEffect(() => {
+    const active = folders.filter(
+      (f) => !TERMINAL_STATUSES.includes(f.status ?? ""),
+    );
+    if (active.length === 0) {
+      setProgress({});
+      return;
+    }
+    let cancelled = false;
+    const tick = async () => {
+      try {
+        const list = await listFolders();
+        if (cancelled) return;
+        setFolders(list);
+        const stillWorking = list.filter(
+          (f) => !TERMINAL_STATUSES.includes(f.status ?? ""),
+        );
+        const next: Record<number, IndexProgress> = {};
+        for (const folder of stillWorking) {
+          const status = await apiFetch<IndexProgress>(
+            `${FOLDERS_API}/${folder.id}/status`,
+          );
+          next[folder.id] = {
+            indexed: status.indexed ?? 0,
+            total_files: status.total_files ?? 0,
+            errors: status.errors ?? 0,
+          };
+        }
+        if (!cancelled) setProgress(next);
+      } catch {
+        // transient — the next tick retries
+      }
+    };
+    tick();
+    const timer = setInterval(tick, 2000);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [folders]);
 
   const openBrowse = useCallback(async () => {
     setBrowseOpen(true);
@@ -346,6 +402,14 @@ export function FolderIndexManager({ onChanged }: { onChanged?: () => void }) {
                         ? ` · indexed ${new Date(f.last_indexed_at).toLocaleString()}`
                         : ""}
                     </p>
+                    {progress[f.id] && (
+                      <p className="mt-1 text-[0.625rem] text-accent">
+                        indexing… {progress[f.id].indexed}/{progress[f.id].total_files} files
+                        {progress[f.id].errors > 0
+                          ? ` · ${progress[f.id].errors} errors`
+                          : ""}
+                      </p>
+                    )}
                     {structures[f.id] && (
                       <p className="mt-1 text-[0.625rem] text-text-muted">
                         {(() => {

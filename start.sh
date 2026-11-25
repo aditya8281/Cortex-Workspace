@@ -621,11 +621,48 @@ fi
 
 # ── Phase 4: Find available ports for dev servers ──────────────────────
 header "[Phase 4/5] Finding available ports for dev servers..."
-BACKEND_PORT=$(find_port 8000)
-FRONTEND_PORT=$(find_port 3000)
+
+# Adopt a healthy backend that is already running instead of starting a
+# second one on another port. Two backends with different DSNs (one stale,
+# pointing at a dead database) is how the UI ends up proxying to a backend
+# that answers 500s or drops the connection.
+ADOPTED_BACKEND=0
+for _candidate in 8000 8001 8002 8003; do
+    if ss -tln 2>/dev/null | grep -qF ":${_candidate} " &&
+        curl -fsS --max-time 3 "http://localhost:${_candidate}/api/v1/health/live" >/dev/null 2>&1; then
+        BACKEND_PORT="$_candidate"
+        ADOPTED_BACKEND=1
+        break
+    fi
+done
+
+if [ "$ADOPTED_BACKEND" -eq 1 ]; then
+    ok "Adopting the backend already running on :${BACKEND_PORT}"
+else
+    BACKEND_PORT=$(find_port 8000)
+fi
+
+# Adopt a frontend dev server that is already running, so the browser keeps
+# talking to the same origin.
+ADOPTED_FRONTEND=0
+for _candidate in 3000 3001 3002 3003; do
+    if ss -tln 2>/dev/null | grep -qF ":${_candidate} " &&
+        curl -fsS --max-time 3 "http://localhost:${_candidate}/auth" >/dev/null 2>&1; then
+        FRONTEND_PORT="$_candidate"
+        ADOPTED_FRONTEND=1
+        break
+    fi
+done
+
+if [ "$ADOPTED_FRONTEND" -eq 1 ]; then
+    ok "Adopting the frontend already running on :${FRONTEND_PORT}"
+else
+    FRONTEND_PORT=$(find_port 3000)
+fi
 ok "Backend port: $BACKEND_PORT | Frontend port: $FRONTEND_PORT"
 
-# Write backend URL for frontend proxy
+# Write backend URL for frontend proxy. The proxy route reads this per
+# request, so a running dev server follows the change without a restart.
 mkdir -p frontend
 echo "CORTEX_BACKEND_URL=http://localhost:${BACKEND_PORT}" > frontend/.env.local
 
@@ -665,11 +702,13 @@ cleanup() {
 trap cleanup SIGINT SIGTERM EXIT
 
 # Start backend
-uv run uvicorn backend.app.main:app --host 0.0.0.0 --port "$BACKEND_PORT" &
-BACKEND_PID=$!
+if [ "$ADOPTED_BACKEND" -eq 0 ]; then
+    uv run uvicorn backend.app.main:app --host 0.0.0.0 --port "$BACKEND_PORT" &
+    BACKEND_PID=$!
+fi
 
 # Start frontend
-if [ -d "frontend" ]; then
+if [ -d "frontend" ] && [ "$ADOPTED_FRONTEND" -eq 0 ]; then
     (cd frontend && PORT="$FRONTEND_PORT" npm run dev) &
     FRONTEND_PID=$!
 fi

@@ -21,19 +21,75 @@ _THINK_TOGGLE_RE = re.compile(
 )
 
 
+
+def _request_context_length() -> int:
+    """Context length to request from Ollama for one call.
+
+    Ollama loads a model with the context it was started with (4096 by
+    default). A prompt plus the answer easily exceeds that, and Ollama then
+    truncates the prompt without telling anyone — the model loses its
+    system prompt (memory, tool rules) and answers short. Asking for the
+    window we budget against keeps the two in step.
+    """
+    configured = int(getattr(settings, "LLM_REQUEST_CONTEXT_LENGTH", 0) or 0)
+    if configured > 0:
+        return configured
+    return int(getattr(settings, "LLM_CONTEXT_SIZE", 0) or 0) or 8192
+
+
 class OllamaProvider(LLMProvider):
     def __init__(self, base_url: str | None = None):
         url = base_url or settings.OLLAMA_BASE_URL
         self._base_url = url.rstrip("/")
         timeout = getattr(settings, "LLM_TIMEOUT", 120.0)
         self._client = httpx.AsyncClient(base_url=self._base_url, timeout=timeout)
+        # model name → does it support thinking? (from Ollama /api/show)
+        self._thinking_support: dict[str, bool] = {}
+
+    async def _supports_thinking(self, model: str) -> bool:
+        """Ask Ollama whether this model can think. Cached per model.
+
+        The provider used to send ``think: False`` on every request, so
+        reasoning models (qwen3, deepseek-r1 …) never produced a thinking
+        block no matter what the UI offered.
+        """
+        cached = self._thinking_support.get(model)
+        if cached is not None:
+            return cached
+        supported = False
+        try:
+            resp = await self._client.post("/api/show", json={"model": model})
+            resp.raise_for_status()
+            capabilities = resp.json().get("capabilities") or []
+            supported = "thinking" in capabilities
+        except Exception as exc:
+            logger.debug("Could not read capabilities for %s: %s", model, exc)
+        self._thinking_support[model] = supported
+        return supported
+
+    @staticmethod
+    def _thinking_requested(messages: list[dict], model_thinks: bool) -> bool:
+        """Thinking follows the model's capability, unless the user opts out.
+
+        A leading ``/no_think`` in the last user message turns thinking off
+        for that turn; ``/think`` turns it on.
+        """
+        if not messages:
+            return model_thinks
+        last = messages[-1]
+        content = str(last.get("content", ""))
+        if re.match(r"^\s*/(?:no_think|nothink)\b", content, re.IGNORECASE):
+            return False
+        if re.match(r"^\s*/think\b", content, re.IGNORECASE):
+            return True
+        return model_thinks
 
     @staticmethod
     def _strip_toggle_commands(content: str) -> str:
         """Remove Ollama session toggle commands (e.g. /think, /no_think) from a message.
 
-        Thinking is always enabled for reasoning models via the API, so these
-        commands are not needed and only clutter the prompt.
+        The toggle itself is honoured by `_thinking_requested`; the command
+        itself is removed so it never reaches the model as text.
         """
         return _THINK_TOGGLE_RE.sub("", content).lstrip("\n")
 
@@ -43,14 +99,16 @@ class OllamaProvider(LLMProvider):
             model = config["model"]
 
         formatted = [{"role": m["role"], "content": self._strip_toggle_commands(m["content"])} for m in messages]
+        think = self._thinking_requested(messages, await self._supports_thinking(model))
         resp = await self._client.post(
             "/api/chat",
             json={
                 "model": model,
                 "messages": formatted,
                 "stream": False,
-                "think": False,  # Disable thinking for non-streaming; streaming handles thinking properly
+                "think": think,
                 "options": {
+                    "num_ctx": _request_context_length(),
                     "num_predict": (config or {}).get("max_tokens", 2048),
                     "temperature": (config or {}).get("temperature", 0.7),
                     "top_p": 0.9,
@@ -80,14 +138,19 @@ class OllamaProvider(LLMProvider):
     ) -> dict:
         model = model or await self._default_model()
         formatted = [{"role": m.role, "content": self._strip_toggle_commands(m.content)} for m in messages]
+        think = self._thinking_requested(
+            [{"role": m.role, "content": m.content} for m in messages],
+            await self._supports_thinking(model),
+        )
         resp = await self._client.post(
             "/api/chat",
             json={
                 "model": model,
                 "messages": formatted,
                 "stream": False,
-                "think": False,  # Disable thinking for non-streaming; streaming handles thinking properly
+                "think": think,
                 "options": {
+                    "num_ctx": _request_context_length(),
                     "num_predict": max_tokens,
                     "temperature": temperature,
                     "top_p": 0.9,
@@ -154,8 +217,9 @@ class OllamaProvider(LLMProvider):
             "model": model,
             "messages": formatted,
             "stream": False,
-            "think": False,  # Disable thinking for non-streaming; streaming handles thinking properly
+            "think": await self._supports_thinking(model),
             "options": {
+                "num_ctx": _request_context_length(),
                 "num_predict": max_tokens,
                 "temperature": temperature,
                 "top_p": 0.9,
@@ -225,6 +289,7 @@ class OllamaProvider(LLMProvider):
         if isinstance(config, dict) and config.get("model"):
             model = config["model"]
         formatted = [{"role": m["role"], "content": self._strip_toggle_commands(m["content"])} for m in messages]
+        think = self._thinking_requested(messages, await self._supports_thinking(model))
         async with self._client.stream(
             "POST",
             "/api/chat",
@@ -232,8 +297,9 @@ class OllamaProvider(LLMProvider):
                 "model": model,
                 "messages": formatted,
                 "stream": True,
-                "think": False,  # Disable thinking for streaming; thinking content handled separately if needed
+                "think": think,
                 "options": {
+                    "num_ctx": _request_context_length(),
                     "num_predict": (config or {}).get("max_tokens", 2048),
                     "temperature": (config or {}).get("temperature", 0.7),
                     "top_p": 0.9,
@@ -389,8 +455,28 @@ class OllamaProvider(LLMProvider):
         return []
 
     async def context_window(self, model: str | None = None) -> int | None:
-        """Return context length reported by Ollama's model metadata."""
+        """Return the context length Ollama actually serves for *model*.
+
+        The model's metadata advertises its maximum (qwen3:8b: 40960), but the
+        server loads it with the context it was started with (OLLAMA_CONTEXT_
+        LENGTH, default 4096). Budgeting against the advertised maximum made
+        the app build prompts far larger than the server accepts — Ollama then
+        truncated them silently, which cut the system prompt (memory, tool
+        rules) and left the model answering short.
+        """
         model = model or await self._default_model()
+
+        # 1. What the running server has loaded for this model.
+        served = await self._served_context_window(model)
+        if served:
+            return served
+
+        # 2. What the server would load it with.
+        configured = settings.OLLAMA_CONTEXT_LENGTH
+        if configured and configured > 0:
+            return int(configured)
+
+        # 3. The model's advertised maximum.
         try:
             response = await self._client.post("/api/show", json={"model": model})
             response.raise_for_status()
@@ -406,6 +492,30 @@ class OllamaProvider(LLMProvider):
             if "context_length" in key.lower() and isinstance(value, (int, float)) and int(value) > 0
         ]
         return max(lengths) if lengths else None
+
+    async def _served_context_window(self, model: str | None) -> int | None:
+        """Context length of the model as it is currently loaded in Ollama."""
+        try:
+            resp = await self._client.get("/api/ps")
+            resp.raise_for_status()
+            entries = resp.json().get("models") or []
+        except Exception:
+            return None
+        if not model:
+            return None
+
+        def _matches(entry_name: str, wanted: str) -> bool:
+            base = entry_name.split(":")[0]
+            target = wanted.split(":")[0]
+            return base == target or entry_name == wanted
+
+        for entry in entries:
+            name = entry.get("name") or entry.get("model") or ""
+            if _matches(name, model):
+                length = entry.get("context_length")
+                if isinstance(length, int) and length > 0:
+                    return length
+        return None
 
     async def default_model(self) -> str | None:
         """Return the first installed Ollama model as concrete model ID."""

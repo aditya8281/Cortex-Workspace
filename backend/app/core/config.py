@@ -128,6 +128,15 @@ class Settings(BaseSettings):
     LLM_PROVIDER: str = "auto"  # "auto", "llama_cpp", "ollama", "none"
     LLM_MODEL_PATH: str = ""  # Path to GGUF model file
     OLLAMA_BASE_URL: str = "http://localhost:11434"
+    # Context length the Ollama server loads models with. 0 = ask the server
+    # for what it actually serves. Ollama's own default is 4096, which is
+    # smaller than the system prompt + a long answer — Ollama then truncates
+    # the prompt silently and the model loses its memory and tool rules.
+    OLLAMA_CONTEXT_LENGTH: int = 0
+    # Context length CORTEX asks Ollama for per request (Ollama's `num_ctx`).
+    # Must fit the system prompt + history + the answer, otherwise Ollama
+    # truncates the prompt without saying so.
+    LLM_REQUEST_CONTEXT_LENGTH: int = 16384
 
     @field_validator("OLLAMA_BASE_URL", mode="before")
     @classmethod
@@ -141,7 +150,7 @@ class Settings(BaseSettings):
     LLM_GPU_LAYERS: int = 0  # GPU offloading for llama.cpp (0 = CPU only)
     LLM_THREADS: int = 8  # CPU threads for llama.cpp (Ryzen 7840HS = 16 cores, use 8)
     LLM_BATCH_SIZE: int = 2048  # Prompt processing batch size (default 512, 2048 = faster)
-    LLM_MAX_TOKENS: int = 2048  # Max tokens per generation
+    LLM_MAX_TOKENS: int = 4096  # Max tokens per generation
     LLM_TEMPERATURE: float = 0.7  # Default generation temperature
     LLM_CONCURRENCY: int = 4  # Max concurrent LLM requests
     LLM_USE_MMAP: bool = True  # Memory-map model file (fast for NVMe, disable for network drives)

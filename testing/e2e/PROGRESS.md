@@ -240,3 +240,23 @@ ignored (and "Go" only moved the listing). Now:
 The browse endpoint also recreates a missing storage root instead of 404 — a
 fresh account (or one whose directory was cleaned up) could not open the picker
 at all.
+
+## Performance, crash and tab-switch audit (2026-11-25)
+
+Full write-up: `docs/architecture/performance-audit.md`. Script:
+`testing/e2e/browser_tab_cost.js`.
+
+| Symptom | Root cause | Fix |
+|---|---|---|
+| `Failed to proxy … socket hang up` / ECONNRESET on every call | The proxy was a Next.js rewrite → the backend port was baked in at dev-server start, while `start.sh` moves the backend to a free port and rewrites `.env.local` | `/api/*` is now a route handler (`frontend/src/app/api/[...path]/route.ts`): it reads the URL per request and falls back to any live backend (health probe, 5s cache) |
+| Two backends, one broken | `start.sh` started a second backend instead of adopting the running one (the old one kept the previous DSN → 500s) | `start.sh` adopts a healthy backend and frontend |
+| Every page load scraped the model library | `AuthProvider` fired `POST /models/refresh` on mount (hundreds of network calls) | Removed from the auth bootstrap (Models page has it on demand); the backend refresh is now single-flight |
+| Short answers, model "forgetting" context | Ollama served qwen3:8b with a 4096-token context while the app budgeted against 40960 → Ollama silently truncated the prompt, cutting the system prompt (memory + tool rules) | The provider requests `num_ctx` (16384) per call and reports the context the server actually serves |
+| No thinking block | The provider sent `"think": False` on every call | Thinking is enabled for models whose Ollama capabilities include `thinking`; `/no_think` opts out per turn. Verified: 689 chars of thinking streamed before the answer |
+| Answers capped at ~1500 words | `LLM_MAX_TOKENS` 2048 | 4096 |
+| Indexing progress invisible after a tab switch | The job survived, but the UI never polled it | The Brain page polls folders that are still working every 2s and shows `indexing… N/M files` |
+
+Measured: backend endpoints 1–25 ms (system metrics 195 ms), tab switch ~100 ms
+warm (1–2.5 s the first time in dev mode — that is Next.js compiling the route,
+not app work). The real wall is the model: qwen3:8b runs ≈13 tokens/s on this
+machine, so a 4096-token answer takes ~5 minutes.
