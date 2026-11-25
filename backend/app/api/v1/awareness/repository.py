@@ -57,17 +57,29 @@ def browse_directories(
     """List the folders a user can index.
 
     The default listing is the user's own storage root. An explicitly typed
-    path may point anywhere on the machine — the user is indexing their own
-    files, and the app runs with their own privileges.
+    path must be within the user's storage root to prevent traversal.
     """
     from pathlib import Path
 
+    from backend.app.api.v1.awareness._security import validate_scan_path
     from backend.app.services.memory.storage_registry import get_registry_for_user
 
     registry = get_registry_for_user(db, current_user.id)
     storage_root = Path(registry.storage_root).resolve() if registry else Path.home().resolve()
 
-    target = Path(path).expanduser().resolve() if path else storage_root
+    if path:
+        # Validate path is within storage_root to prevent traversal
+        target = validate_scan_path(path, require_exists=False)
+        try:
+            target = target.resolve()
+            # Ensure target is within storage_root
+            if not target.is_relative_to(storage_root):
+                raise HTTPException(status_code=403, detail="Path must be within storage root")
+        except ValueError:
+            raise HTTPException(status_code=403, detail="Path traversal not allowed")
+    else:
+        target = storage_root
+
     if not target.is_dir():
         # The user's own storage root may be missing (fresh account, cleaned
         # up by hand, restored from a backup) — recreate it rather than fail.

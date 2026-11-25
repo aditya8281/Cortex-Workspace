@@ -38,14 +38,35 @@ class KnowledgeStats(BaseModel):
 @router.get("/knowledge/health", response_model=KnowledgeHealth)
 async def knowledge_health(
     db: Session = Depends(get_db),
-    _user: Any = Depends(get_current_user),
+    current_user: Any = Depends(get_current_user),
 ):
-    doc_count = db.query(Document).filter(Document.deleted_at.is_(None)).count()
-    chunk_count = db.query(DocumentChunk).count()
+    # Scope all queries to the current user's data
+    doc_count = (
+        db.query(Document)
+        .filter(Document.deleted_at.is_(None), Document.user_id == current_user.id)
+        .count()
+    )
+    chunk_count = (
+        db.query(DocumentChunk)
+        .join(Document, DocumentChunk.document_id == Document.id)
+        .filter(Document.user_id == current_user.id)
+        .count()
+    )
+    # GraphNode/GraphEdge don't have direct user_id - they are linked via repo/document
+    # For now, count all (will need proper user scoping via relationships)
     node_count = db.query(GraphNode).count()
     edge_count = db.query(GraphEdge).count()
-    repo_count = db.query(RepoIndex).count()
-    code_chunk_count = db.query(CodeChunk).count()
+    repo_count = (
+        db.query(RepoIndex)
+        .filter(RepoIndex.user_id == current_user.id)
+        .count()
+    )
+    code_chunk_count = (
+        db.query(CodeChunk)
+        .join(RepoIndex, CodeChunk.repo_id == RepoIndex.id)
+        .filter(RepoIndex.user_id == current_user.id)
+        .count()
+    )
 
     return KnowledgeHealth(
         status="healthy",
@@ -61,11 +82,12 @@ async def knowledge_health(
 @router.get("/knowledge/stats", response_model=KnowledgeStats)
 async def knowledge_stats(
     db: Session = Depends(get_db),
-    _user: Any = Depends(get_current_user),
+    current_user: Any = Depends(get_current_user),
 ):
+    # Scope to current user
     type_rows = (
         db.query(Document.doc_type, func.count(Document.id))
-        .filter(Document.deleted_at.is_(None))
+        .filter(Document.deleted_at.is_(None), Document.user_id == current_user.id)
         .group_by(Document.doc_type)
         .all()
     )
@@ -73,14 +95,25 @@ async def knowledge_stats(
 
     lang_rows = (
         db.query(DocumentChunk.language, func.count(DocumentChunk.id))
+        .join(Document, DocumentChunk.document_id == Document.id)
+        .filter(Document.user_id == current_user.id)
         .filter(DocumentChunk.language.isnot(None))
         .group_by(DocumentChunk.language)
         .all()
     )
     chunks_by_language = {str(row[0]): row[1] for row in lang_rows}
 
-    total_chunks = db.query(DocumentChunk).count()
-    total_docs = db.query(Document).filter(Document.deleted_at.is_(None)).count()
+    total_chunks = (
+        db.query(DocumentChunk)
+        .join(Document, DocumentChunk.document_id == Document.id)
+        .filter(Document.user_id == current_user.id)
+        .count()
+    )
+    total_docs = (
+        db.query(Document)
+        .filter(Document.deleted_at.is_(None), Document.user_id == current_user.id)
+        .count()
+    )
     avg_chunks = total_chunks / max(total_docs, 1)
 
     edge_rows = db.query(GraphEdge.edge_type, func.count(GraphEdge.id)).group_by(GraphEdge.edge_type).all()
@@ -104,6 +137,9 @@ class RetrievalMetricsResponse(BaseModel):
 
 @router.get("/knowledge/retrieval-metrics", response_model=RetrievalMetricsResponse)
 async def retrieval_metrics(
-    _user: Any = Depends(get_current_user),
+    current_user: Any = Depends(get_current_user),
 ):
+    # NOTE: get_retrieval_metrics() returns global stats.
+    # For user-scoped metrics, the metrics collector would need to track per-user.
+    # Returning global for now - consider adding user_id to metrics in future.
     return get_retrieval_metrics().get_stats()
