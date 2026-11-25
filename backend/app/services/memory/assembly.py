@@ -545,7 +545,9 @@ class ContextAssemblyService:
     @staticmethod
     def _is_personal_question(message: str | None) -> bool:
         """True when the question is about the user themselves."""
-        return bool(message) and bool(_PERSONAL_QUESTION.search(message))
+        if not message:
+            return False
+        return bool(_PERSONAL_QUESTION.search(message))
 
     def _render_parts(
         self,

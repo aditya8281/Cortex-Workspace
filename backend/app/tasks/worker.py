@@ -5,6 +5,7 @@ import logging
 from arq import create_pool
 from arq.connections import RedisSettings
 from arq.cron import cron
+from arq.typing import WorkerCoroutine
 
 from backend.app.core.config import settings
 from backend.app.tasks.memory_tasks import (
@@ -37,7 +38,7 @@ async def health_check_task(ctx: dict) -> str:
 
 
 class WorkerSettings:
-    functions = [
+    functions: list[WorkerCoroutine] = [
         sample_task,
         health_check_task,
         embed_memory_task,
