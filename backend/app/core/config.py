@@ -151,6 +151,14 @@ class Settings(BaseSettings):
     LLM_THREADS: int = 8  # CPU threads for llama.cpp (Ryzen 7840HS = 16 cores, use 8)
     LLM_BATCH_SIZE: int = 2048  # Prompt processing batch size (default 512, 2048 = faster)
     LLM_MAX_TOKENS: int = 4096  # Max tokens per generation
+    # Model used for background work (memory extraction, summarisation). Empty
+    # = use the model's default chat model. Pointing it at a small model keeps
+    # background learning off the GPU the user is chatting on.
+    LLM_BACKGROUND_MODEL: str = ""
+    # Model used when the chat does not name one. Empty = let the provider
+    # choose. Without this, installing a second model silently changed which
+    # model answered.
+    LLM_DEFAULT_MODEL: str = ""
     LLM_TEMPERATURE: float = 0.7  # Default generation temperature
     LLM_CONCURRENCY: int = 4  # Max concurrent LLM requests
     LLM_USE_MMAP: bool = True  # Memory-map model file (fast for NVMe, disable for network drives)

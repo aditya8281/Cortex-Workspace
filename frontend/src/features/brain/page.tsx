@@ -153,16 +153,17 @@ export default function BrainPage() {
     setLoading(true);
     setError(null);
     try {
-      const [healthRes, statsRes, metricsRes] = await Promise.all([
-        fetch(`${API_BASE}/api/v1/memory/knowledge/health`, { credentials: "include" }),
-        fetch(`${API_BASE}/api/v1/memory/knowledge/stats`, { credentials: "include" }),
-        fetch(`${API_BASE}/api/v1/memory/knowledge/retrieval-metrics`, { credentials: "include" }),
+      // apiFetch caches GETs for a few seconds — switching back to this tab
+      // reuses the last result instead of three more round trips.
+      const [health, stats, metrics] = await Promise.all([
+        apiFetch<KnowledgeHealth>("/memory/knowledge/health"),
+        apiFetch<KnowledgeStats>("/memory/knowledge/stats"),
+        apiFetch<RetrievalMetrics>("/memory/knowledge/retrieval-metrics"),
       ]);
 
-      if (!healthRes.ok) throw new Error(`Health check failed: ${healthRes.status}`);
-      setHealth(await healthRes.json());
-      if (statsRes.ok) setStats(await statsRes.json());
-      if (metricsRes.ok) setMetrics(await metricsRes.json());
+      setHealth(health);
+      setStats(stats);
+      setMetrics(metrics);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load brain data");
     } finally {

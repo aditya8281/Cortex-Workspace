@@ -76,3 +76,16 @@ guarantee, with the Brain page polling its status while it runs.
 
 Measured after: 0 × 429 across a full run (112 requests), tab switch ~60 ms
 warm, 98 → 80 API calls across ten pages.
+
+## Second follow-up round (2026-11-25)
+
+| Problem | Root cause | Fix |
+|---------|-----------|-----|
+| **The backend went silent while a folder was indexing** (socket hang ups, "very slow during a process") | `index_repo_task` and friends are `async def` but called **synchronous** indexers — the whole job ran on the event loop, so the API answered nothing until it finished | Every background task now runs its blocking work in a worker thread with its own session (`asyncio.to_thread`). Measured: **10 ms worst-case API latency while 56 files index** (was: no response at all) |
+| Indexing failed with `null value in column "chunk_id"` | Deleting old chunks made the ORM null the graph node's FK before the database cascade ran — and `chunk_id` is `NOT NULL` | `passive_deletes=True` on the graph relationships, so the database cascade handles it |
+| One account's folder blocked another's | `repo_indexes.repo_path` was unique globally, and the duplicate check was not user-scoped | Unique constraint moved to `(user_id, repo_path)` (migration `d202607250001`) and the check scoped to the user |
+| Background learning competed with the user's reply | Extraction made its own LLM call per reply, all on one GPU | `LLM_BACKGROUND_MODEL` (set to `qwen3:1.7b`) — background work uses the small model; `LLM_DEFAULT_MODEL` pins the chat model so installing another one no longer changes it silently |
+| Page data still refetched on every tab switch | Several pages used raw `fetch()` and bypassed the GET cache | Brain, Vault and Search now use `apiFetch`, so their page data is cached |
+
+Measured after: index job 21.6 s for 56 files, API responsive throughout
+(10 ms worst case), and the job completes instead of failing.

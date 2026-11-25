@@ -540,8 +540,20 @@ class OllamaProvider(LLMProvider):
         return "ollama"
 
     async def _default_model(self) -> str:
-        """Return the first installed Ollama model suitable for chat (not embedding-only)."""
+        """Return the default Ollama model for chat.
+
+        An explicitly configured model wins, so installing another model does
+        not silently change which one answers.
+        """
         models = self.list_models()
+        configured = (settings.LLM_DEFAULT_MODEL or "").strip()
+        if configured:
+            for model in models:
+                if model["name"] == configured or model["name"].split(":")[0] == configured.split(":")[0]:
+                    return model["name"]
+            logger.warning(
+                "Configured default model %s is not installed", configured
+            )
         if not models:
             return "llama3.2"
         # Prefer models that are NOT embedding-only (i.e., don't have "embedding" capability)

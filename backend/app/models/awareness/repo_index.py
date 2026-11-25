@@ -17,7 +17,7 @@ class RepoIndex(Base):
     user_id: Mapped[int | None] = mapped_column(
         Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
     )
-    repo_path: Mapped[str] = mapped_column(String(2048), nullable=False, unique=True)
+    repo_path: Mapped[str] = mapped_column(String(2048), nullable=False)
     repo_name: Mapped[str] = mapped_column(String(256), nullable=False)
     primary_language: Mapped[str | None] = mapped_column(String(64), nullable=True)
     total_files: Mapped[int] = mapped_column(Integer, default=0)
@@ -30,7 +30,12 @@ class RepoIndex(Base):
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
 
-    graph_nodes: Mapped[list] = relationship("GraphNode", back_populates="repo")
+    # The same folder may be indexed by several accounts.
+    __table_args__ = (
+        UniqueConstraint("user_id", "repo_path", name="uq_repo_indexes_user_path"),
+    )
+
+    graph_nodes: Mapped[list] = relationship("GraphNode", back_populates="repo", passive_deletes=True)
     indexed_files: Mapped[list] = relationship("IndexedFile", back_populates="repo")
 
 
@@ -54,4 +59,4 @@ class CodeChunk(Base):
 
     __table_args__ = (UniqueConstraint("repo_id", "file_path", "chunk_index", name="uq_code_chunks_repo_file_index"),)
 
-    graph_nodes: Mapped[list] = relationship("GraphNode", back_populates="chunk")
+    graph_nodes: Mapped[list] = relationship("GraphNode", back_populates="chunk", passive_deletes=True)

@@ -515,7 +515,10 @@ class MemoryExtractionService:
         transcript = "\n".join(f"message_id={m.id} role=user content={m.content}" for m in user_messages)
         extraction_prompt = settings.CORTEX_EXTRACTION_PROMPT.replace("{conversation}", transcript)
         try:
-            resolved_model = await llm_manager.resolve_model_id(model)
+            # Background learning runs while the user chats — keep it on the
+            # small model so it does not compete with the reply for the GPU.
+            background_model = (settings.LLM_BACKGROUND_MODEL or "").strip() or model
+            resolved_model = await llm_manager.resolve_model_id(background_model)
             result = await llm_manager.chat(
                 [
                     LLMMessage(role="system", content=EXTRACTION_SYSTEM_PROMPT),

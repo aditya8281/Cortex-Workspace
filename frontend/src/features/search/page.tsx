@@ -5,7 +5,7 @@ import { useAuth } from "@/shared/auth/AuthProvider";
 import { useRouter } from "next/navigation";
 import { SearchIcon, ChatIcon, BrainIcon, CodeIcon, VaultIcon, DocumentIcon } from "@/shared/ui/icons";
 import { cn } from "@/shared/lib/utils";
-import { getCsrfToken } from "@/shared/api/client";
+import { apiFetch, getCsrfToken } from "@/shared/api/client";
 
 // ── Types ─────────────────────────────────────────────────────────────
 
@@ -214,8 +214,9 @@ export default function SearchPage() {
 
   // What the user has indexed — search only covers these folders.
   useEffect(() => {
-    fetch(`${API_BASE}/api/v1/awareness/repos`, { credentials: "include" })
-      .then((r) => (r.ok ? r.json() : { repos: [] }))
+    apiFetch<{ repos?: Array<{ id: number; repo_name: string }> }>(
+      "/awareness/repos",
+    )
       .then((d) => setIndexedFolders(d.repos ?? []))
       .catch(() => setIndexedFolders([]));
   }, []);

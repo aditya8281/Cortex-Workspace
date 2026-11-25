@@ -175,8 +175,13 @@ def create_repo(
     if not path.is_dir():
         raise HTTPException(status_code=400, detail=f"Path is not a directory: {payload.path}")
 
-    # Check for duplicate path
-    existing = db.query(RepoIndex).filter(RepoIndex.repo_path == str(path)).first()
+    # Check for duplicate path — scoped to this user: two accounts may index
+    # the same folder, and one user's row must not block another's.
+    existing = (
+        db.query(RepoIndex)
+        .filter(RepoIndex.repo_path == str(path), RepoIndex.user_id == current_user.id)
+        .first()
+    )
     if existing:
         raise HTTPException(status_code=409, detail="Repository already registered")
 
