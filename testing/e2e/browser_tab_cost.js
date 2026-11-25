@@ -1,7 +1,7 @@
 // Measure the cost of switching tabs: wall time per switch and the number of
 // API calls each switch triggers.
 const { chromium } = require("/home/adi/.npm/_npx/9833c18b2d85bc59/node_modules/playwright");
-const BASE = "http://localhost:3000";
+const BASE = process.env.CORTEX_E2E_BASE || "http://localhost:3001";
 const USER = process.env.CORTEX_E2E_USER || "e2e_qa_20261124";
 const PASS = process.env.CORTEX_E2E_PASS || "QaTest!20261124x";
 

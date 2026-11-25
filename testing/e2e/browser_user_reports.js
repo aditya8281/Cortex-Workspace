@@ -5,7 +5,7 @@
 //   4. Indexed content is searchable
 const { chromium } = require("/home/adi/.npm/_npx/9833c18b2d85bc59/node_modules/playwright");
 const fs = require("fs");
-const BASE = "http://localhost:3000";
+const BASE = process.env.CORTEX_E2E_BASE || "http://localhost:3001";
 const USER = process.env.CORTEX_E2E_USER || "e2e_qa_20261124";
 const PASS = process.env.CORTEX_E2E_PASS || "QaTest!20261124x";
 const VAULT = process.env.CORTEX_E2E_VAULT || "QaVault!20261124x";
