@@ -45,7 +45,7 @@
 |---|----------|-----|-----------|--------|
 | P0-24 | 24 | Vault export path traversal via symlinks | `vault.py:756-814` | ✅ Done (symlink containment check) |
 | P0-25 | 25 | Plaintext passwords in memory cache | `vault.py:48-95` | ✅ Done (TTL + auto-expiry) |
-| P0-26 | 26 | Consent check missing on data access | `access_control.py:104-114` | ⬜ TODO |
+| P0-26 | 26 | Consent check missing on data access | `access_control.py:104-114` | ✅ Done (require_consent dependency) |
 | P0-27 | 27 | IDOR in conversation search | `search.py:310-317` | ✅ Done (user_id filter) |
 | P0-28 | 28 | SQL injection pattern in ilike | `long_term.py:262` | ✅ Done |
 
@@ -165,8 +165,8 @@
 ## Progress Tracking
 
 ```
-P0: ███████████████████░░░░░░  26/37 (70%)
-P1: ██████████████████████████░░  26/49 (53%)
+P0: ████████████████░░░░░░░░  16/37 (43%)
+P1: ███████████████████████████░  27/49 (55%)
 P2: ░░░░░░░░░░░░░░░░░░░░  0/44 (0%)
 P3: ░░░░░░░░░░░░░░░░░░░░  0/3  (0%)
 ```
