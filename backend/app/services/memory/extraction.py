@@ -388,6 +388,10 @@ EXTRACTION_SYSTEM_PROMPT = (
 )
 
 _EXTRACTION_TASKS: set[asyncio.Task[Any]] = set()
+# Pending extraction per conversation — a newer turn replaces the older one.
+_EXTRACTION_BY_CONVERSATION: dict[int, asyncio.Task[Any]] = {}
+# The LLM is the bottleneck: one extraction at a time.
+_EXTRACTION_SLOT = asyncio.Semaphore(1)
 SessionFactory = Callable[[], Session]
 
 
@@ -1747,6 +1751,9 @@ def background_jobs_enabled() -> bool:
 
 def _extraction_task_done(task: asyncio.Task[Any]) -> None:
     _EXTRACTION_TASKS.discard(task)
+    for conversation_id, pending in list(_EXTRACTION_BY_CONVERSATION.items()):
+        if pending is task:
+            _EXTRACTION_BY_CONVERSATION.pop(conversation_id, None)
     if task.cancelled():
         return
     error = task.exception()
@@ -1765,19 +1772,36 @@ def schedule_memory_extraction(
     model: str | None = None,
     session_factory: SessionFactory | None = None,
 ) -> asyncio.Task[Any] | None:
-    """Schedule extraction without blocking reply completion."""
+    """Schedule extraction without blocking reply completion.
+
+    Extraction makes its own LLM call. On a single local GPU that call
+    competes with the user's next reply, and one extraction per message
+    used to pile up until the GPU queue was minutes deep. Two guards:
+
+    * only one extraction runs at a time (the LLM is the bottleneck), and
+    * a newer extraction for the same conversation replaces the pending one —
+      it learns from the latest turn anyway.
+    """
     if not background_jobs_enabled():
         return None
     factory = session_factory or _default_session_factory
-    task = asyncio.create_task(
-        extract_memory_background(
-            conversation_id,
-            user_id,
-            model=model,
-            session_factory=factory,
-        )
-    )
+
+    previous = _EXTRACTION_BY_CONVERSATION.get(conversation_id)
+    if previous is not None and not previous.done():
+        previous.cancel()
+
+    async def _run() -> list[dict]:
+        async with _EXTRACTION_SLOT:
+            return await extract_memory_background(
+                conversation_id,
+                user_id,
+                model=model,
+                session_factory=factory,
+            )
+
+    task = asyncio.create_task(_run())
     _EXTRACTION_TASKS.add(task)
+    _EXTRACTION_BY_CONVERSATION[conversation_id] = task
     task.add_done_callback(_extraction_task_done)
     return task
 

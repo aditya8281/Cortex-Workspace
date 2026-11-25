@@ -18,7 +18,10 @@ export interface NotificationList {
 
 export const notificationsApi = {
   list: (unreadOnly = false) =>
-    apiFetch<NotificationList>(`/notifications${unreadOnly ? "?unread_only=true" : ""}`),
+    apiFetch<NotificationList>(
+      `/notifications${unreadOnly ? "?unread_only=true" : ""}`,
+      { noCache: true },
+    ),
 
   markRead: (id: number) =>
     apiFetch<{ ok: boolean }>(`/notifications/${id}/read`, { method: "POST" }),

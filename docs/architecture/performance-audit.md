@@ -63,3 +63,16 @@ The buffer keeps the whole turn, so a client that disconnects (tab switch,
 reload, crash) loses nothing: the next subscriber gets every chunk that was
 produced plus the live remainder. Indexing is a plain arq job — the same
 guarantee, with the Brain page polling its status while it runs.
+
+## Follow-up round (2026-11-25, later)
+
+| Problem | Root cause | Fix |
+|---------|-----------|-----|
+| `429 Too Many Requests` floods on `/awareness/repos` | The Brain polling effect depended on `folders`, and the poll itself updated `folders` → every poll restarted the effect and fired another request immediately: a tight loop | The interval is created once and reads the folder list from a ref; polls every 3 s and skips hidden tabs |
+| One `/health/live` call per API request | The proxy re-probed the backend on every request | The resolved backend is cached for 60 s; a failed request invalidates it and re-resolves once |
+| Memory extraction competed with the user's next reply | Every reply scheduled its own extraction LLM call — they piled up on one GPU | One extraction at a time (semaphore) and a newer turn replaces the pending one for that conversation |
+| 100/min API limit was hit by ordinary use | The UI issues 5–14 calls per page | General bucket raised to 240/min; credential endpoints keep the strict 10/min bucket |
+| Tab switches refetched everything | Each page remounts on switch | Short-lived GET cache (5 s) with in-flight dedupe; live endpoints (notifications, system metrics, repo status, conversations) opt out with `noCache` |
+
+Measured after: 0 × 429 across a full run (112 requests), tab switch ~60 ms
+warm, 98 → 80 API calls across ten pages.

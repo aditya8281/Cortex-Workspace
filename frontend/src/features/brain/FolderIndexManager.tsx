@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Card } from "@/shared/ui/Card";
 import { Button } from "@/shared/ui/Button";
 import { Badge } from "@/shared/ui/Badge";
@@ -87,7 +87,8 @@ interface IndexProgress {
 }
 
 async function listFolders(): Promise<IndexedFolder[]> {
-  const res = await apiFetch<{ repos: IndexedFolder[] }>(FOLDERS_API);
+  // noCache: the list carries the live indexing counters.
+  const res = await apiFetch<{ repos: IndexedFolder[] }>(FOLDERS_API, { noCache: true });
   return res.repos ?? [];
 }
 
@@ -128,28 +129,30 @@ export function FolderIndexManager({ onChanged }: { onChanged?: () => void }) {
    * Indexing runs on the backend, so it keeps going when the user switches
    * tabs. Poll the folders that are still working so the progress is visible
    * when they come back — and stop polling once everything is done.
+   *
+   * The interval is created once and reads the folder list from a ref: making
+   * it depend on `folders` made every poll restart the effect, which turned
+   * the poll into a tight loop that tripped the API rate limiter.
    */
+  const foldersRef = useRef(folders);
   useEffect(() => {
-    const active = folders.filter(
-      (f) => !TERMINAL_STATUSES.includes(f.status ?? ""),
-    );
-    if (active.length === 0) {
-      setProgress({});
-      return;
-    }
+    foldersRef.current = folders;
+  }, [folders]);
+
+  useEffect(() => {
     let cancelled = false;
     const tick = async () => {
+      if (typeof document !== "undefined" && document.hidden) return;
+      const working = foldersRef.current.filter(
+        (f) => !TERMINAL_STATUSES.includes(f.status ?? ""),
+      );
+      if (working.length === 0) return;
       try {
-        const list = await listFolders();
-        if (cancelled) return;
-        setFolders(list);
-        const stillWorking = list.filter(
-          (f) => !TERMINAL_STATUSES.includes(f.status ?? ""),
-        );
         const next: Record<number, IndexProgress> = {};
-        for (const folder of stillWorking) {
+        for (const folder of working) {
           const status = await apiFetch<IndexProgress>(
             `${FOLDERS_API}/${folder.id}/status`,
+            { noCache: true },
           );
           next[folder.id] = {
             indexed: status.indexed ?? 0,
@@ -157,18 +160,21 @@ export function FolderIndexManager({ onChanged }: { onChanged?: () => void }) {
             errors: status.errors ?? 0,
           };
         }
-        if (!cancelled) setProgress(next);
+        if (cancelled) return;
+        setProgress(next);
+        // Refresh the list too — it carries the file/chunk counters.
+        const list = await listFolders();
+        if (!cancelled) setFolders(list);
       } catch {
         // transient — the next tick retries
       }
     };
-    tick();
-    const timer = setInterval(tick, 2000);
+    const timer = setInterval(tick, 3000);
     return () => {
       cancelled = true;
       clearInterval(timer);
     };
-  }, [folders]);
+  }, []);
 
   const openBrowse = useCallback(async () => {
     setBrowseOpen(true);

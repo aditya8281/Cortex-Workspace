@@ -158,7 +158,10 @@ class Settings(BaseSettings):
 
     # Rate limiting
     RATE_LIMIT_ENABLED: bool = True
-    RATE_LIMIT_REQUESTS: int = 100
+    # 240/min for the general API bucket. The UI issues 5–14 calls per page
+    # and polls a few endpoints; 100/min made ordinary tab switching trip the
+    # limiter with 429s. Credential endpoints keep their own strict bucket.
+    RATE_LIMIT_REQUESTS: int = 240
     RATE_LIMIT_WINDOW_SECONDS: int = 60
 
     # Minimum vector similarity for a document chunk to be considered a

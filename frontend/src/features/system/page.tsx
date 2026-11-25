@@ -49,8 +49,14 @@ export default function SystemPage() {
   useEffect(() => {
     loadLLM();
     loadLogs();
-    const llmInterval = setInterval(loadLLM, 30000);
-    const logsInterval = setInterval(loadLogs, 5000);
+    // Poll only while the tab is visible — a hidden tab has nothing to show
+    // and the requests only add load.
+    const llmInterval = setInterval(() => {
+      if (!document.hidden) loadLLM();
+    }, 30000);
+    const logsInterval = setInterval(() => {
+      if (!document.hidden) loadLogs();
+    }, 5000);
     return () => { clearInterval(llmInterval); clearInterval(logsInterval); };
   }, [loadLLM, loadLogs]);
 
@@ -73,7 +79,9 @@ export default function SystemPage() {
 
   useEffect(() => {
     loadProbes();
-    const t = setInterval(loadProbes, 15000);
+    const t = setInterval(() => {
+      if (!document.hidden) loadProbes();
+    }, 15000);
     return () => clearInterval(t);
   }, [loadProbes]);
 
