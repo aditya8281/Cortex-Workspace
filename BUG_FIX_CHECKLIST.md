@@ -150,7 +150,7 @@
 
 | # | Master # | Bug | File:Line | Status |
 |---|----------|-----|-----------|--------|
-| P2-22 | 108 | Extension allowlist bypass via double extension | `vault.py:97-145, 385-395` | ⬜ TODO |
+| P2-22 | 108 | Extension allowlist bypass via double extension | `vault.py:97-145, 385-395` | ✅ Done (checks all suffixes in path) |
 | P2-23 | 109 | Export integrity — checksum in mutable DB | `export.py:159-173` | ⬜ TODO |
 | P2-24 | 110 | Vector search missing user filter in fallback | `retrieval.py:572-603` | ⬜ TODO |
 | P2-25 | 111 | Embedding repair race | `consolidation.py:463-503` | ⬜ TODO |
@@ -207,7 +207,7 @@
 ```
 P0: ████████████████████████░░  24/37 (65%)
 P1: ███████████████████████████████████████████░  49/49 (100%)
-P2: ██████████████░░░░░░░░░  22/44 (50%)
+P2: █████████████████░░░░░░░░  24/44 (55%)
 P3: ░░░░░░░░░░░░░░░░░░░░  0/3  (0%)
 ```
 

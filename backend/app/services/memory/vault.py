@@ -495,6 +495,23 @@ def upload_vault_file(db: Session, user_id: int, file_path: str, content: bytes)
             detail=f"File too large. Maximum size is {MAX_VAULT_FILE_SIZE // (1024 * 1024)} MB",
         )
 
+    # Check ALL extensions in the path to prevent double-extension bypass
+    # e.g., "malware.exe.pdf" would have suffix ".pdf" but contains ".exe"
+    path_obj = Path(file_path)
+    for part in path_obj.parts:
+        if part != path_obj.name:
+            continue
+        # Check all suffixes in the filename
+        suffixes = path_obj.suffixes
+        for suf in suffixes:
+            suf_lower = suf.lower()
+            if suf_lower and suf_lower not in ALLOWED_VAULT_EXTENSIONS:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"File type '{suf_lower}' is not allowed in the vault (found in '{part}')"
+                )
+
+    # Also check the final suffix for backward compatibility
     ext = Path(file_path).suffix.lower()
     if ext and ext not in ALLOWED_VAULT_EXTENSIONS:
         raise HTTPException(status_code=400, detail=f"File type '{ext}' is not allowed in the vault")
