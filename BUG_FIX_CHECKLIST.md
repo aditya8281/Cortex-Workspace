@@ -128,8 +128,8 @@
 | P2-7 | 93 | `_get_repo_id_for_file` cross-repo collision | `incremental_indexer.py:274` | ✅ Done (fixed earlier) |
 | P2-8 | 94 | Token estimation inaccurate for non-ASCII | `chunker.py:116-118` | ✅ Done (CJK-aware estimation in token_counter.py) |
 | P2-9 | 95 | SQL injection surface (low exploitability) | `fulltext.py` | ✅ Done (validated + param) |
-| P2-10 | 96 | `_count_files()` subprocess better than full read | `repo_scanner.py:243` | ⬜ TODO |
-| P2-11 | 97 | Binary file allowlist missing | `repository.py:76` | ⬜ TODO |
+| P2-10 | 96 | `_count_files()` subprocess better than full read | `repo_scanner.py:243` | ✅ Done (subprocess find+wc) |
+| P2-11 | 97 | Binary file allowlist missing | `repository.py:76` | ✅ Done (extended BINARY_EXTENSIONS + early filter) |
 | P2-12 | 98 | Document indexing reuses `SKIP_DIRS`/`IndexingRules` | `tasks/memory_tasks.py:157-167` | ✅ Done (uses SKIP_DIRS) |
 
 ### Chat / Agent / LLM (8)
@@ -207,7 +207,7 @@
 ```
 P0: ████████████████████████░░  24/37 (65%)
 P1: ███████████████████████████████████████████░  49/49 (100%)
-P2: ██████░░░░░░░░░░░░░░  10/44 (23%)
+P2: ███████░░░░░░░░░░░░░  12/44 (27%)
 P3: ░░░░░░░░░░░░░░░░░░░░  0/3  (0%)
 ```
 

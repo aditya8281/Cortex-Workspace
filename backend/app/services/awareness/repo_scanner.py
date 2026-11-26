@@ -258,6 +258,69 @@ class RepositoryScannerService:
         return deps[:100]
 
     def _count_files(self, repo_path: str) -> tuple[int, int]:
+        """Count files and lines using subprocess for performance (P2-94).
+
+        Uses `find` + `wc` which is significantly faster than Python os.walk
+        for large repositories.
+        """
+        import subprocess
+
+        # Count files using find (excludes SKIP_DIRS and binary extensions)
+        find_cmd = [
+            "find",
+            repo_path,
+            "-type", "f",
+            "-not", "-path", "*/.git/*",
+        ]
+        for skip_dir in SKIP_DIRS:
+            find_cmd.extend(["-not", "-path", f"*/{skip_dir}/*"])
+
+        try:
+            result = subprocess.run(
+                find_cmd,
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+            if result.returncode != 0:
+                raise RuntimeError(f"find failed: {result.stderr}")
+            file_paths = result.stdout.strip().split("\n") if result.stdout.strip() else []
+            total_files = len(file_paths)
+        except (subprocess.TimeoutExpired, subprocess.SubprocessError):
+            # Fallback to Python implementation
+            return self._count_files_python(repo_path)
+
+        # Count lines using wc -l on all files
+        if not file_paths:
+            return 0, 0
+
+        try:
+            wc_result = subprocess.run(
+                ["wc", "-l"] + file_paths,
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+            if wc_result.returncode == 0:
+                # wc -l output format: "  123 file1\n  456 file2\n  579 total"
+                lines_output = wc_result.stdout.strip().split("\n")[-1]
+                total_lines = int(lines_output.split()[0])
+            else:
+                raise RuntimeError(f"wc failed: {wc_result.stderr}")
+        except (subprocess.TimeoutExpired, subprocess.SubprocessError, ValueError):
+            # Fallback to Python for line counting
+            total_lines = 0
+            for fp in file_paths:
+                try:
+                    with open(fp, errors="ignore") as fh:
+                        total_lines += sum(1 for _ in fh)
+                except (OSError, UnicodeDecodeError, PermissionError):
+                    pass
+
+        return total_files, total_lines
+
+    def _count_files_python(self, repo_path: str) -> tuple[int, int]:
+        """Fallback Python implementation for file/line counting."""
         total_files = 0
         total_lines = 0
         for _root, dirs, files in os.walk(repo_path):

@@ -30,12 +30,30 @@ EMBED_BATCH_SIZE = 32
 
 # Binary file extensions to skip during indexing
 BINARY_EXTENSIONS = {
+    # Images
     ".png", ".jpg", ".jpeg", ".gif", ".bmp", ".ico", ".tiff", ".webp",
+    ".svg", ".heic", ".avif",
+    # Documents
     ".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx",
-    ".zip", ".tar", ".gz", ".rar", ".7z", ".exe", ".dll", ".so",
-    ".class", ".jar", ".war", ".ear", ".pyc", ".pyo", ".pyd",
-    ".o", ".obj", ".a", ".lib", ".bin", ".dat", ".db", ".sqlite",
+    ".odt", ".ods", ".odp",
+    # Archives
+    ".zip", ".tar", ".gz", ".rar", ".7z", ".bz2", ".xz", ".tgz",
+    # Executables & Libraries
+    ".exe", ".dll", ".so", ".dylib", ".a", ".lib",
+    # Compiled Python
+    ".pyc", ".pyo", ".pyd",
+    # Compiled Java
+    ".class", ".jar", ".war", ".ear",
+    # Compiled C/C++
+    ".o", ".obj",
+    # Databases
+    ".bin", ".dat", ".db", ".sqlite", ".sqlite3",
+    # Lock/Cache/Temp
     ".lock", ".log", ".cache", ".tmp", ".temp", ".bak", ".swp",
+    # Fonts
+    ".ttf", ".otf", ".woff", ".woff2", ".eot",
+    # Media
+    ".mp3", ".mp4", ".avi", ".mov", ".mkv", ".wav", ".flac",
 }
 
 
@@ -149,7 +167,7 @@ class RepoScanner:
         )
 
     def _walk_repository(self, path: Path) -> list[Path]:
-        """Walk repository files, skipping ignored directories."""
+        """Walk repository files, skipping ignored directories and binary files."""
         files: list[Path] = []
         for root, dirs, filenames in os.walk(path):
             dirs[:] = [
@@ -158,6 +176,9 @@ class RepoScanner:
             for filename in filenames:
                 file_path = Path(root) / filename
                 if file_path.is_file():
+                    # Skip binary files early to avoid unnecessary I/O
+                    if file_path.suffix.lower() in BINARY_EXTENSIONS:
+                        continue
                     files.append(file_path)
         return sorted(files)
 
