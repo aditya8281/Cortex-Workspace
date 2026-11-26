@@ -37,6 +37,88 @@ MAX_EXTRACTION_MESSAGES = 50
 MAX_TITLE_LENGTH = 50
 MAX_CONTENT_LENGTH = 200
 MAX_PREFERENCE_KEY_LENGTH = 128
+
+# Maximum transcript length for extraction prompt (prevents context stuffing)
+MAX_TRANSCRIPT_LENGTH = 8000
+
+# Regex patterns for enhanced PII/sensitive data detection (P1-30)
+_SENSITIVE_PATTERNS = [
+    # API keys, tokens, secrets
+    re.compile(r"\b(?:api[_\s-]?key|apikey|access[_\s-]?token|refresh[_\s-]?token|secret[_\s-]?key|private[_\s-]?key|bearer[_\s-]?token|jwt|auth[_\s-]?token)\s*[:=]\s*[\w\-\.]{20,}", re.IGNORECASE),
+    # Base64-encoded secrets (common for tokens)
+    re.compile(r"\b[A-Za-z0-9+/]{40,}={0,2}\b"),
+    # Credit card numbers (Luhn-validated would be better, but pattern match for now)
+    re.compile(r"\b(?:\d[ -]*?){13,16}\b"),
+    # SSN
+    re.compile(r"\b\d{3}-\d{2}-\d{4}\b"),
+    # AWS keys
+    re.compile(r"\bAKIA[0-9A-Z]{16}\b"),
+    # Generic password/secret assignments
+    re.compile(r"\b(?:password|passwd|pwd|secret|api[_\s-]?key)\s*[:=]\s*\S+", re.IGNORECASE),
+]
+
+def _sanitize_for_prompt(text: str) -> str:
+    """Sanitize text for safe interpolation into LLM prompts (P1-29).
+
+    Removes/neutralizes potential prompt injection attempts:
+    - Removes instruction-like patterns
+    - Limits length to prevent context stuffing
+    - Escapes special delimiters
+    """
+    if not text:
+        return ""
+
+    # Truncate to prevent context stuffing
+    if len(text) > MAX_TRANSCRIPT_LENGTH:
+        text = text[:MAX_TRANSCRIPT_LENGTH] + "... [truncated]"
+
+    # Neutralize common injection patterns
+    # Remove explicit instruction attempts
+    injection_patterns = [
+        r"(?i)ignore\s+(?:previous|above|all)\s+instructions?",
+        r"(?i)forget\s+(?:everything|all|previous)",
+        r"(?i)system\s*:\s*",
+        r"(?i)assistant\s*:\s*",
+        r"(?i)user\s*:\s*",
+        r"(?i)role\s*:\s*(?:system|assistant|user)",
+        r"(?i)<\s*system\s*>",
+        r"(?i)<\s*assistant\s*>",
+        r"(?i)<\s*user\s*>",
+        r"(?i)\[SYSTEM\]",
+        r"(?i)<<SYS>>",
+        r"(?i)<\|system\|>",
+        r"(?i)<\|user\|>",
+        r"(?i)<\|assistant\|>",
+    ]
+    for pattern in injection_patterns:
+        text = re.sub(pattern, "[INJECTION BLOCKED]", text)
+
+    return text
+
+
+def _contains_sensitive_data(text: str) -> bool:
+    """Enhanced PII/sensitive data detection (P1-30).
+
+    Checks for:
+    - API keys, tokens, secrets (including base64)
+    - Credit card numbers
+    - SSN
+    - AWS keys
+    - Password/secret assignments
+    """
+    if not text:
+        return False
+    text_lower = text.lower()
+
+    # Check keyword markers (existing logic)
+    for marker in SENSITIVE_MARKERS:
+        if marker in text_lower:
+            return True
+
+    # Check regex patterns for more sophisticated detection
+    return any(pattern.search(text) for pattern in _SENSITIVE_PATTERNS)
+
+
 # Paraphrases of the same preference land around 0.89-0.96 cosine similarity
 # when only the value text is embedded; unrelated preferences sit near 0.46-0.66.
 VECTOR_DUPLICATE_THRESHOLD = 0.85
@@ -512,7 +594,19 @@ class MemoryExtractionService:
         user_messages = [message for message in messages if message.role == "user"]
         if not user_messages:
             return []
-        transcript = "\n".join(f"message_id={m.id} role=user content={m.content}" for m in user_messages)
+
+        # Build transcript and sanitize for prompt injection (P1-29)
+        raw_transcript = "\n".join(f"message_id={m.id} role=user content={m.content}" for m in user_messages)
+        transcript = _sanitize_for_prompt(raw_transcript)
+
+        # Check for sensitive data in transcript (P1-30)
+        if _contains_sensitive_data(raw_transcript):
+            logger.warning(
+                "Skipping memory extraction for conversation %d: sensitive data detected in transcript",
+                conversation_id,
+            )
+            return []
+
         extraction_prompt = settings.CORTEX_EXTRACTION_PROMPT.replace("{conversation}", transcript)
         try:
             # Background learning runs while the user chats — keep it on the

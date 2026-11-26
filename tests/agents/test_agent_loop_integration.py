@@ -160,6 +160,7 @@ class TestAgentLoopFlow:
         from backend.app.agents.loop import agent_loop
         from backend.app.agents.tools.policy import ToolPolicy
         from backend.app.agents.tools.registry import Tool, ToolRegistry
+        from backend.app.services.intelligence.llm.manager import llm_manager
 
         # Mock LLM that always returns a tool call (infinite loop)
         async def mock_chat(**kwargs):
@@ -183,17 +184,23 @@ class TestAgentLoopFlow:
         )
         registry.register(tool_obj)
 
-        events = []
-        async for event in agent_loop(
-            message="find everything",
-            conversation_id="test-2",
-            user=MagicMock(id=1),
-            registry=registry,
-            policy=policy,
-            llm_chat=mock_chat,
-            max_iterations=3,
-        ):
-            events.append(event)
+        # Mock resolve_model_id to avoid needing a real provider
+        original_resolve = llm_manager.resolve_model_id
+        llm_manager.resolve_model_id = AsyncMock(return_value="test-model")
+        try:
+            events = []
+            async for event in agent_loop(
+                message="find everything",
+                conversation_id="test-2",
+                user=MagicMock(id=1),
+                registry=registry,
+                policy=policy,
+                llm_chat=mock_chat,
+                max_iterations=3,
+            ):
+                events.append(event)
+        finally:
+            llm_manager.resolve_model_id = original_resolve
 
         # Should have Done event
         done_events = [e for e in events if isinstance(e, Done)]

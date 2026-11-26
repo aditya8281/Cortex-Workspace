@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from datetime import datetime, timezone
 from typing import Any
 
 from backend.app.db.session import SessionLocal
@@ -167,6 +168,44 @@ def _index_repo_documents(db, repo_id: int, force: bool = False) -> int:
         except Exception as exc:
             logger.warning("Document indexing failed for %s: %s", path, exc)
     return indexed
+
+
+async def cleanup_working_memory_task(ctx: dict) -> dict[str, Any]:
+    """Background task to clean up expired working memory items.
+
+    Runs periodically via cron to remove expired items from all sessions.
+    """
+
+    def _run() -> dict[str, Any]:
+        db = SessionLocal()
+        try:
+            from sqlalchemy import distinct
+
+            from backend.app.models.memory.working_memory import WorkingMemory
+            from backend.app.services.memory.working import WorkingMemoryService
+
+            total_removed = 0
+            # Get all unique (user_id, session_id) pairs from working memory
+            pairs = (
+                db.query(distinct(WorkingMemory.user_id), distinct(WorkingMemory.session_id))
+                .filter(WorkingMemory.expires_at < datetime.now(timezone.utc))
+                .all()
+            )
+
+            for user_id, session_id in pairs:
+                service = WorkingMemoryService(db)
+                count = service.cleanup_expired(user_id, session_id)
+                total_removed += count
+
+            return {"status": "success", "total_removed": total_removed}
+        finally:
+            db.close()
+
+    try:
+        return await asyncio.to_thread(_run)
+    except Exception as e:
+        logger.error("Failed to cleanup working memory: %s", e)
+        return {"status": "error", "message": str(e)}
 
 
 async def build_graph_task(ctx: dict, repo_id: int) -> dict[str, Any]:

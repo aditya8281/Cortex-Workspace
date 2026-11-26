@@ -11,6 +11,7 @@ from backend.app.core.config import settings
 from backend.app.tasks.memory_tasks import (
     build_graph_task,
     bulk_embed_task,
+    cleanup_working_memory_task,
     embed_memory_task,
     index_repo_task,
     scan_repo_task,
@@ -46,6 +47,7 @@ class WorkerSettings:
         bulk_embed_task,
         index_repo_task,
         build_graph_task,
+        cleanup_working_memory_task,
     ]
     redis_settings = REDIS_SETTINGS
     keep_result = 3600
@@ -54,6 +56,7 @@ class WorkerSettings:
     on_shutdown = None
     cron_jobs = [
         cron(health_check_task, minute={0, 30}, run_at_startup=True),
+        cron(cleanup_working_memory_task, minute={0}, run_at_startup=True),
     ]
 
 

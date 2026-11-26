@@ -161,18 +161,18 @@ async def agent_loop(
     if llm_chat is None:
         llm_chat = llm_manager.chat
 
-    # Resolve model and context window
-    resolved_model = await llm_manager.resolve_model_id(model)
-    model_context_window = await llm_manager.resolve_context_window(resolved_model, db=db)
-
     # 1. Classify intent
     intent = classify_intent(message)
 
-    # Casuals get a fast-path response
+    # Casuals get a fast-path response without needing an LLM provider
     if intent == "casual":
         yield AgentMessage(text=casual_response(message))
         yield Done(summary="Casual conversation handled", status="completed")
         return
+
+    # Resolve model and context window (only needed for non-casual intents)
+    resolved_model = await llm_manager.resolve_model_id(model)
+    model_context_window = await llm_manager.resolve_context_window(resolved_model, db=db)
 
     yield Thinking(text=f"Classified intent: {intent}")
 

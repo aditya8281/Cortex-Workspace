@@ -199,7 +199,7 @@ async def test_assembler_drops_shorter_item_that_does_not_fit_after_complete_ite
         token_counter=lambda text: len(text),
     )
 
-    result = await service.build(_request(model_context_window=8192, reserved_output_tokens=3192))
+    result = await service.build(_request(model_context_window=8192, reserved_output_tokens=2500))
 
     assert result.blocks
     assert retained in result.blocks[0].text

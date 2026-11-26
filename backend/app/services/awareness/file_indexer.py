@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 import mimetypes
 import os
 from datetime import datetime
@@ -11,7 +12,14 @@ from sqlalchemy.orm import Session
 
 from backend.app.models.awareness.file_tracker import FileIndex
 
+logger = logging.getLogger(__name__)
+
 CORTEXIGNORE = ".cortexignore"
+
+
+def _escape_like(value: str) -> str:
+    """Escape SQL LIKE wildcards so paths containing % or _ match literally."""
+    return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 # Directories to skip during scanning
 SKIP_DIRS: set[str] = {
@@ -41,8 +49,11 @@ MAX_PATH_LENGTH = 1000
 # Max files per scan
 MAX_FILES_PER_SCAN = 100_000
 
-# Chunk size for hashing
-_HASH_CHUNK_SIZE = 8192
+# Chunk size for hashing (64 KiB — fewer syscalls on large files)
+_HASH_CHUNK_SIZE = 65536
+
+# Number of files indexed between commits during a bulk scan.
+_SCAN_COMMIT_BATCH = 500
 
 
 class FilesystemIndexerService:
@@ -73,45 +84,61 @@ class FilesystemIndexerService:
         }
         indexed_files: list[FileIndex] = []
         file_count = 0
+        pending = 0
 
-        for root, dirs, filenames in os.walk(directory):
-            # Mutate dirs in-place to prune ignored subdirectories
-            dirs[:] = [
-                d for d in dirs if d not in SKIP_DIRS and not os.path.isfile(os.path.join(root, d, CORTEXIGNORE))
-            ]
+        try:
+            for root, dirs, filenames in os.walk(directory):
+                # Mutate dirs in-place to prune ignored subdirectories
+                dirs[:] = [
+                    d for d in dirs if d not in SKIP_DIRS and not os.path.isfile(os.path.join(root, d, CORTEXIGNORE))
+                ]
 
-            for filename in filenames:
-                if file_count >= MAX_FILES_PER_SCAN:
-                    break
+                for filename in filenames:
+                    if file_count >= MAX_FILES_PER_SCAN:
+                        break
 
-                filepath = os.path.join(root, filename)
-                if len(filepath) > MAX_PATH_LENGTH:
-                    stats["skipped"] += 1
-                    continue
+                    filepath = os.path.join(root, filename)
+                    if len(filepath) > MAX_PATH_LENGTH:
+                        stats["skipped"] += 1
+                        continue
 
-                result = self._index_file(user_id, filepath)
-                if result is None:
-                    stats["skipped"] += 1
-                    continue
-
-                indexed_files.append(result)
-                file_count += 1
-
-                # Classify by comparing with any pre-existing record
-                existing = (
-                    self.db.query(FileIndex)
-                    .filter(
-                        FileIndex.user_id == user_id,
-                        FileIndex.file_path == filepath,
+                    # Capture the pre-existing record BEFORE indexing so the
+                    # created/updated/unchanged classification is accurate
+                    # (comparing ORM ids after the fact is unreliable).
+                    existing = (
+                        self.db.query(FileIndex)
+                        .filter(
+                            FileIndex.user_id == user_id,
+                            FileIndex.file_path == filepath,
+                        )
+                        .first()
                     )
-                    .first()
-                )
-                if existing is not None and existing.content_hash == result.content_hash and existing.id != result.id:
-                    stats["unchanged"] += 1
-                elif existing is not None and existing.id != result.id:
-                    stats["updated"] += 1
-                else:
-                    stats["created"] += 1
+                    previous_hash = existing.content_hash if existing is not None else None
+
+                    result = self._index_file(user_id, filepath, commit=False)
+                    if result is None:
+                        stats["skipped"] += 1
+                        continue
+
+                    indexed_files.append(result)
+                    file_count += 1
+
+                    if previous_hash is None:
+                        stats["created"] += 1
+                    elif previous_hash == result.content_hash:
+                        stats["unchanged"] += 1
+                    else:
+                        stats["updated"] += 1
+
+                    pending += 1
+                    if pending >= _SCAN_COMMIT_BATCH:
+                        self.db.commit()
+                        pending = 0
+
+            self.db.commit()
+        except Exception:
+            self.db.rollback()
+            raise
 
         return indexed_files, stats
 
@@ -124,11 +151,14 @@ class FilesystemIndexerService:
 
         Returns dict with keys ``created``, ``modified``, ``deleted``.
         """
+        # Escape LIKE wildcards and use ESCAPE clause so backslashes are
+        # treated as escape characters, not literals.
+        like_pattern = f"{_escape_like(directory)}%"
         indexed = (
             self.db.query(FileIndex)
             .filter(
                 FileIndex.user_id == user_id,
-                FileIndex.parent_directory.like(f"{directory}%"),
+                FileIndex.parent_directory.like(like_pattern, escape="\\"),
             )
             .all()
         )
@@ -149,25 +179,33 @@ class FilesystemIndexerService:
         modified: list[FileIndex] = []
         deleted: list[str] = []
 
-        for fp in current_paths:
-            if fp not in indexed_map:
-                result = self._index_file(user_id, fp)
-                if result is not None:
-                    created.append(result)
-            else:
-                indexed_file = indexed_map[fp]
-                current_hash = self._compute_hash(fp)
-                if current_hash != indexed_file.content_hash:
-                    result = self._index_file(user_id, fp)
+        # Single transaction — a failure rolls back every change (P1-78).
+        try:
+            for fp in current_paths:
+                if fp not in indexed_map:
+                    result = self._index_file(user_id, fp, commit=False)
                     if result is not None:
-                        modified.append(result)
+                        created.append(result)
+                else:
+                    indexed_file = indexed_map[fp]
+                    current_hash = self._compute_hash(fp)
+                    if current_hash is None:
+                        continue
+                    if current_hash != indexed_file.content_hash:
+                        result = self._index_file(user_id, fp, commit=False)
+                        if result is not None:
+                            modified.append(result)
 
-        for fp, indexed_file in indexed_map.items():
-            if fp not in current_paths:
-                deleted.append(fp)
-                self.db.delete(indexed_file)
+            for fp, indexed_file in indexed_map.items():
+                if fp not in current_paths:
+                    deleted.append(fp)
+                    self.db.delete(indexed_file)
 
-        self.db.commit()
+            self.db.commit()
+        except Exception:
+            self.db.rollback()
+            logger.exception("detect_changes failed for %s", directory)
+            raise
 
         summary: dict[str, list[FileIndex] | list[str]] = {
             "created": created,
@@ -182,11 +220,12 @@ class FilesystemIndexerService:
         directory: str,
     ) -> dict[str, object]:
         """Return aggregate statistics for files under *directory*."""
+        like_pattern = f"{_escape_like(directory)}%"
         files = (
             self.db.query(FileIndex)
             .filter(
                 FileIndex.user_id == user_id,
-                FileIndex.parent_directory.like(f"{directory}%"),
+                FileIndex.parent_directory.like(like_pattern, escape="\\"),
             )
             .all()
         )
@@ -209,11 +248,17 @@ class FilesystemIndexerService:
     # Internals
     # ------------------------------------------------------------------
 
-    def _index_file(self, user_id: int, filepath: str) -> FileIndex | None:
-        """Index a single file.  Returns *None* if the file is unreadable."""
+    def _index_file(self, user_id: int, filepath: str, commit: bool = True) -> FileIndex | None:
+        """Index a single file.  Returns *None* if the file is unreadable.
+
+        When ``commit`` is False the caller is responsible for committing
+        (used by bulk scans to avoid one commit per file).
+        """
         try:
             stat_result = os.stat(filepath)
             content_hash = self._compute_hash(filepath)
+            if content_hash is None:
+                return None
             mime_type, _ = mimetypes.guess_type(filepath)
 
             existing = (
@@ -234,7 +279,10 @@ class FilesystemIndexerService:
                 existing.content_hash = content_hash
                 existing.indexed_at = datetime.now()
                 existing.mime_type = mime_type
-                self.db.commit()
+                if commit:
+                    self.db.commit()
+                else:
+                    self.db.flush()
                 return existing
 
             file_index = FileIndex(
@@ -250,14 +298,21 @@ class FilesystemIndexerService:
                 parent_directory=os.path.dirname(filepath),
             )
             self.db.add(file_index)
-            self.db.commit()
+            if commit:
+                self.db.commit()
+            else:
+                self.db.flush()
             return file_index
         except (OSError, PermissionError, ValueError):
             return None
 
     @staticmethod
-    def _compute_hash(filepath: str) -> str:
-        """Compute SHA-256 hex digest of *filepath* via chunked reading."""
+    def _compute_hash(filepath: str) -> str | None:
+        """Compute SHA-256 hex digest of *filepath* via chunked reading.
+
+        Returns ``None`` when the file cannot be read — never an empty
+        string, which would collide with other unreadable files (P1-80).
+        """
         hasher = hashlib.sha256()
         try:
             with open(filepath, "rb") as fh:
@@ -265,4 +320,4 @@ class FilesystemIndexerService:
                     hasher.update(chunk)
             return hasher.hexdigest()
         except (OSError, PermissionError):
-            return ""
+            return None

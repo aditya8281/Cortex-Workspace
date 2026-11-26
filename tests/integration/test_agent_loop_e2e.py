@@ -67,18 +67,25 @@ class TestAgentLoopBasic:
 
             return gen()
 
-        events = []
-        async for event in agent_loop(
-            message="What is the capital of France?",
-            conversation_id="test-conv",
-            user=_make_user(),
-            registry=registry,
-            policy=policy,
-            llm_chat=mock_chat,
-        ):
-            events.append(event)
+        # Mock resolve_model_id to avoid needing a real provider
+        from backend.app.services.intelligence.llm.manager import llm_manager
+        original_resolve = llm_manager.resolve_model_id
+        llm_manager.resolve_model_id = AsyncMock(return_value="test-model")
+        try:
+            events = []
+            async for event in agent_loop(
+                message="What is the capital of France?",
+                conversation_id="test-conv",
+                user=_make_user(),
+                registry=registry,
+                policy=policy,
+                llm_chat=mock_chat,
+            ):
+                events.append(event)
 
-        assert any(isinstance(e, Done) for e in events)
+            assert any(isinstance(e, Done) for e in events)
+        finally:
+            llm_manager.resolve_model_id = original_resolve
 
     @pytest.mark.asyncio
     async def test_max_iterations_enforced(self):
@@ -96,20 +103,27 @@ class TestAgentLoopBasic:
         async def mock_chat(messages, model="default", tools=None, stream=True):
             return counting_gen()
 
-        events = []
-        async for event in agent_loop(
-            message="Do something complex",
-            conversation_id="test-conv",
-            user=_make_user(),
-            registry=registry,
-            policy=policy,
-            llm_chat=mock_chat,
-            max_iterations=5,
-        ):
-            events.append(event)
+        # Mock resolve_model_id to avoid needing a real provider
+        from backend.app.services.intelligence.llm.manager import llm_manager
+        original_resolve = llm_manager.resolve_model_id
+        llm_manager.resolve_model_id = AsyncMock(return_value="test-model")
+        try:
+            events = []
+            async for event in agent_loop(
+                message="Do something complex",
+                conversation_id="test-conv",
+                user=_make_user(),
+                registry=registry,
+                policy=policy,
+                llm_chat=mock_chat,
+                max_iterations=5,
+            ):
+                events.append(event)
 
-        done_events = [e for e in events if isinstance(e, Done)]
-        assert len(done_events) == 1
+            done_events = [e for e in events if isinstance(e, Done)]
+            assert len(done_events) == 1
+        finally:
+            llm_manager.resolve_model_id = original_resolve
 
 
 class TestAgentLoopStallDetection:

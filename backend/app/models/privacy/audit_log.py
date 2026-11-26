@@ -12,7 +12,12 @@ from backend.app.db.base import Base
 
 
 class AuditLog(Base):
-    """Immutable audit trail. Never UPDATE or DELETE in application code."""
+    """Immutable audit trail. Never UPDATE or DELETE in application code.
+
+    Each entry includes a `prev_hash` linking to the previous entry,
+    forming a cryptographic chain that detects tampering.
+    Entries can be archived (soft-deleted) but never hard-deleted.
+    """
 
     __tablename__ = "audit_logs"
 
@@ -34,6 +39,12 @@ class AuditLog(Base):
     success: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
     duration_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # Hash of the previous audit log entry (SHA-256 hex), forming a chain.
+    # Empty string for the first entry. Used to detect tampering.
+    prev_hash: Mapped[str] = mapped_column(String(64), nullable=False, default="")
+    # Soft-delete flag - archived entries are hidden from normal queries
+    # but remain in the chain for tamper detection.
+    archived: Mapped[int] = mapped_column(Integer, nullable=False, default=0, index=True)
 
     __table_args__ = (
         Index("ix_audit_user_timestamp", "user_id", "timestamp"),

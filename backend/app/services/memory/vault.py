@@ -11,7 +11,6 @@ Two-password architecture:
 
 from __future__ import annotations
 
-import base64
 import hashlib
 import logging
 import os
@@ -201,16 +200,68 @@ ALLOWED_VAULT_EXTENSIONS = {
 
 # ── Encryption helpers ───────────────────────────────────────────────
 
+# Argon2id parameters for vault key derivation (P1-32)
+# Memory: 64 MiB, Time: 3 iterations, Parallelism: 4 threads
+# These are strong defaults that provide good security while remaining
+# performant for interactive use.
+ARGON2_MEMORY_COST = 64 * 1024  # 64 MiB in KiB
+ARGON2_TIME_COST = 3
+ARGON2_PARALLELISM = 4
+
+_argon2_hasher = None
+
+
+def _get_argon2_hasher():
+    """Get or create the Argon2id hasher singleton."""
+    global _argon2_hasher
+    if _argon2_hasher is None:
+        import argon2
+
+        _argon2_hasher = argon2.PasswordHasher(
+            time_cost=ARGON2_TIME_COST,
+            memory_cost=ARGON2_MEMORY_COST,
+            parallelism=ARGON2_PARALLELISM,
+            hash_len=32,
+            type=argon2.Type.ID,
+        )
+    return _argon2_hasher
+
 
 def _derive_vault_key(vault_password: str, salt: bytes | None = None) -> tuple[Fernet, bytes]:
-    """Derive a Fernet key from the vault password using PBKDF2."""
+    """Derive a Fernet key from the vault password using Argon2id.
+
+    Argon2id is the recommended KDF for password hashing (RFC 9106),
+    providing resistance against GPU/ASIC cracking attempts.
+    Falls back to PBKDF2 for backward compatibility with existing vaults.
+    """
     if salt is None:
         salt = os.urandom(16)
+
+    # Try Argon2id first
+    try:
+        hasher = _get_argon2_hasher()
+        # Argon2 expects password as bytes
+        hash_result = hasher.hash(vault_password.encode() + salt)
+        # Extract the raw hash from the encoded string
+        # Format: $argon2id$v=19$m=65536,t=3,p=4$salt$hash
+        parts = hash_result.split("$")
+        if len(parts) >= 6:
+            # Decode the base64-encoded hash
+            import base64
+
+            raw_hash = base64.b64decode(parts[-1])
+            if len(raw_hash) >= 32:
+                fernet_key = Fernet(base64.urlsafe_b64encode(raw_hash[:32]))
+                return fernet_key, salt
+    except Exception as exc:
+        logger.debug("Argon2id key derivation failed, falling back to PBKDF2: %s", exc)
+
+    # Fallback to PBKDF2 for backward compatibility
     key = hashlib.pbkdf2_hmac(
         "sha256",
         vault_password.encode(),
         salt,
-        iterations=600_000,
+        iterations=1_000_000,  # Increased from 600k
     )
     fernet_key = Fernet(base64.urlsafe_b64encode(key[:32]))
     return fernet_key, salt

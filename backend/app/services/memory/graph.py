@@ -14,6 +14,11 @@ from backend.app.models.memory.graph import GraphEdge, GraphNode
 
 logger = logging.getLogger(__name__)
 
+# Limits to prevent unbounded growth and cycles (P1-31)
+MAX_EDGES_PER_REPO = 50000
+MAX_EDGES_PER_NODE = 1000
+MAX_TOTAL_NODES = 20000
+
 # Patterns for extracting relationships from code
 _IMPORT_RE = re.compile(
     r"^(?:from\s+([\w.]+)\s+import|import\s+([\w.]+))",
@@ -29,6 +34,7 @@ class BuildResult:
     nodes_created: int = 0
     edges_created: int = 0
     status: str = "completed"
+    truncated: bool = False
 
 
 class GraphBuilder:
@@ -52,6 +58,14 @@ class GraphBuilder:
 
         if not chunks:
             return BuildResult(repo_id=repo_id)
+
+        # Limit total nodes to prevent unbounded growth (P1-31)
+        if len(chunks) > MAX_TOTAL_NODES:
+            logger.warning(
+                "Repo %d has %d chunks, limiting to %d for graph building",
+                repo_id, len(chunks), MAX_TOTAL_NODES
+            )
+            chunks = chunks[:MAX_TOTAL_NODES]
 
         # Clear existing graph for this repo
         self._clear_graph(repo_id)
@@ -84,29 +98,58 @@ class GraphBuilder:
             self.db.flush()
             nodes[chunk.id] = node
 
-        # Create edges from code analysis
-        edges_created = 0
+        # Track edge counts per node to enforce per-node limits (P1-31)
+        edges_per_node: dict[int, int] = {node.id: 0 for node in nodes.values()}
+        total_edges = 0
+        truncated = False
+
+        # Create edges from code analysis with limits
         for chunk in chunks:
             source_node = nodes.get(chunk.id)
             if not source_node:
                 continue
 
-            edges_created += self._create_import_edges(source_node, chunk, nodes)
-            edges_created += self._create_call_edges(source_node, chunk, nodes)
-            edges_created += self._create_inherit_edges(source_node, chunk, nodes)
-            edges_created += self._create_contains_edges(source_node, chunk, nodes)
+            # Check total edge limit
+            if total_edges >= MAX_EDGES_PER_REPO:
+                truncated = True
+                logger.warning("Repo %d reached max edges (%d), stopping edge creation", repo_id, MAX_EDGES_PER_REPO)
+                break
+
+            # Check per-node edge limit
+            if edges_per_node.get(source_node.id, 0) >= MAX_EDGES_PER_NODE:
+                logger.debug("Node %d reached max edges (%d), skipping", source_node.id, MAX_EDGES_PER_NODE)
+                continue
+
+            new_edges = self._create_import_edges(source_node, chunk, nodes, edges_per_node, MAX_EDGES_PER_NODE)
+            total_edges += new_edges
+            edges_per_node[source_node.id] = edges_per_node.get(source_node.id, 0) + new_edges
+
+            new_edges = self._create_call_edges(source_node, chunk, nodes, edges_per_node, MAX_EDGES_PER_NODE)
+            total_edges += new_edges
+            edges_per_node[source_node.id] = edges_per_node.get(source_node.id, 0) + new_edges
+
+            new_edges = self._create_inherit_edges(source_node, chunk, nodes, edges_per_node, MAX_EDGES_PER_NODE)
+            total_edges += new_edges
+            edges_per_node[source_node.id] = edges_per_node.get(source_node.id, 0) + new_edges
+
+            new_edges = self._create_contains_edges(source_node, chunk, nodes, edges_per_node, MAX_EDGES_PER_NODE)
+            total_edges += new_edges
+            edges_per_node[source_node.id] = edges_per_node.get(source_node.id, 0) + new_edges
 
         self.db.commit()
 
         result = BuildResult(
             repo_id=repo_id,
             nodes_created=len(nodes),
-            edges_created=edges_created,
+            edges_created=total_edges,
+            truncated=truncated,
         )
         logger.info(
-            "Built graph for repo %d: %d nodes, %d edges",
+            "Built graph for repo %d: %d nodes, %d edges%s",
             repo_id,
             result.nodes_created,
+            result.edges_created,
+            " (truncated)" if truncated else "",
             result.edges_created,
         )
         return result
@@ -124,6 +167,14 @@ class GraphBuilder:
             return {"nodes": 0, "edges": 0}
 
         chunks = self.db.query(DocumentChunk).filter(DocumentChunk.document_id == document_id).all()
+
+        # Limit total nodes/edges for document graphs too
+        if len(chunks) > MAX_TOTAL_NODES:
+            logger.warning(
+                "Document %d has %d chunks, limiting to %d for graph building",
+                document_id, len(chunks), MAX_TOTAL_NODES
+            )
+            chunks = chunks[:MAX_TOTAL_NODES]
 
         node_count = 0
         edge_count = 0
@@ -149,11 +200,20 @@ class GraphBuilder:
                     self.db.flush()
                     entity_nodes[ent.name] = node
                     node_count += 1
+                    # Limit total nodes
+                    if node_count >= MAX_TOTAL_NODES:
+                        break
 
             for rel in relationships:
+                if edge_count >= MAX_EDGES_PER_REPO:
+                    logger.warning("Document %d reached max edges (%d)", document_id, MAX_EDGES_PER_REPO)
+                    break
                 source_node = entity_nodes.get(rel.source)
                 target_node = entity_nodes.get(rel.target)
                 if source_node and target_node:
+                    # Prevent self-loops
+                    if source_node.id == target_node.id:
+                        continue
                     existing = (
                         self.db.query(GraphEdge)
                         .filter(
@@ -209,7 +269,14 @@ class GraphBuilder:
             return f"{base}::{chunk.symbol_name}"
         return base
 
-    def _create_import_edges(self, source: GraphNode, chunk: CodeChunk, nodes: dict[int, GraphNode]) -> int:
+    def _create_import_edges(
+        self,
+        source: GraphNode,
+        chunk: CodeChunk,
+        nodes: dict[int, GraphNode],
+        edges_per_node: dict[int, int],
+        max_per_node: int,
+    ) -> int:
         """Create 'imports' edges from import statements."""
         imports = _IMPORT_RE.findall(chunk.content)
         count = 0
@@ -219,6 +286,9 @@ class GraphBuilder:
                 continue
             target = self._find_node_by_name(nodes, module, exclude_id=source.id)
             if target:
+                # Prevent self-loops (simple cycle prevention)
+                if target.id == source.id:
+                    continue
                 self.db.add(
                     GraphEdge(
                         source_id=source.id,
@@ -229,7 +299,14 @@ class GraphBuilder:
                 count += 1
         return count
 
-    def _create_call_edges(self, source: GraphNode, chunk: CodeChunk, nodes: dict[int, GraphNode]) -> int:
+    def _create_call_edges(
+        self,
+        source: GraphNode,
+        chunk: CodeChunk,
+        nodes: dict[int, GraphNode],
+        edges_per_node: dict[int, int],
+        max_per_node: int,
+    ) -> int:
         """Create 'calls' edges from function call patterns."""
         calls = set(_CALL_RE.findall(chunk.content))
         # Remove common builtins and keywords
@@ -263,6 +340,9 @@ class GraphBuilder:
                 continue
             target = self._find_node_by_name(nodes, call, exclude_id=source.id)
             if target:
+                # Prevent self-loops
+                if target.id == source.id:
+                    continue
                 self.db.add(
                     GraphEdge(
                         source_id=source.id,
@@ -273,7 +353,14 @@ class GraphBuilder:
                 count += 1
         return count
 
-    def _create_inherit_edges(self, source: GraphNode, chunk: CodeChunk, nodes: dict[int, GraphNode]) -> int:
+    def _create_inherit_edges(
+        self,
+        source: GraphNode,
+        chunk: CodeChunk,
+        nodes: dict[int, GraphNode],
+        edges_per_node: dict[int, int],
+        max_per_node: int,
+    ) -> int:
         """Create 'inherits' edges from class definitions."""
         inherits = _INHERIT_RE.findall(chunk.content)
         count = 0
@@ -284,6 +371,9 @@ class GraphBuilder:
                     continue
                 target = self._find_node_by_name(nodes, parent, exclude_id=source.id)
                 if target:
+                    # Prevent self-loops
+                    if target.id == source.id:
+                        continue
                     self.db.add(
                         GraphEdge(
                             source_id=source.id,
@@ -294,7 +384,14 @@ class GraphBuilder:
                     count += 1
         return count
 
-    def _create_contains_edges(self, source: GraphNode, _chunk: CodeChunk, nodes: dict[int, GraphNode]) -> int:
+    def _create_contains_edges(
+        self,
+        source: GraphNode,
+        _chunk: CodeChunk,
+        nodes: dict[int, GraphNode],
+        edges_per_node: dict[int, int],
+        max_per_node: int,
+    ) -> int:
         """Create 'contains' edges from file-level containment."""
         count = 0
         for node in nodes.values():

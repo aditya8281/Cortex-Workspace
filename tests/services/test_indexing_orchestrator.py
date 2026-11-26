@@ -15,7 +15,7 @@ def mock_doc_indexer():
             self.indexed = []
             self.removed = []
 
-        def index_file(self, path, force=False):
+        def index_file(self, path, force=False, user_id=None):
             self.indexed.append(path)
             return True
 

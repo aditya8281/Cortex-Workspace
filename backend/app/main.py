@@ -214,7 +214,11 @@ async def lifespan(app: FastAPI):
 
         from backend.app.services.awareness.file_watcher import get_file_watcher_v2
 
-        get_file_watcher_v2().start()
+        # The IndexingOrchestrator installs the file-change callback. Without
+        # it the watcher only logs events and nothing is ever auto-indexed.
+        from backend.app.services.memory.indexing_orchestrator import get_indexing_orchestrator
+
+        get_indexing_orchestrator().start()
         logger.info("File watcher started")
 
         # Start download manager for model downloads
@@ -334,26 +338,50 @@ async def lifespan(app: FastAPI):
         # pushed to a Redis queue and only ever run if a worker consumes it.
         # Without this the queue grows and the UI shows "queued" forever.
         if "pytest" not in sys.modules:
-            try:
-                from arq.worker import Worker
+            _arq_worker = None
+            _arq_worker_task = None
 
-                from backend.app.tasks.worker import WorkerSettings
+            async def _start_arq_worker_with_retry(max_retries: int = 5, retry_delay: float = 2.0):
+                """Start Arq worker with retry logic for Redis connectivity."""
+                for attempt in range(max_retries):
+                    try:
+                        from arq.worker import Worker
 
-                _arq_worker = Worker(
-                    functions=list(WorkerSettings.functions),
-                    cron_jobs=list(WorkerSettings.cron_jobs),
-                    redis_settings=WorkerSettings.redis_settings,
-                    keep_result=WorkerSettings.keep_result,
-                    keep_result_forever=WorkerSettings.keep_result_forever,
-                    on_startup=WorkerSettings.on_startup,
-                    on_shutdown=WorkerSettings.on_shutdown,
-                )
-                _arq_worker_task = asyncio.create_task(_arq_worker.async_run())
-                _background_tasks.add(_arq_worker_task)
-                _arq_worker_task.add_done_callback(_background_task_done)
-                logger.info("Background task worker started")
-            except Exception as e:
-                logger.warning("Background task worker failed to start: %s", e)
+                        from backend.app.tasks.worker import WorkerSettings
+
+                        nonlocal _arq_worker, _arq_worker_task
+                        _arq_worker = Worker(
+                            functions=list(WorkerSettings.functions),
+                            cron_jobs=list(WorkerSettings.cron_jobs),
+                            redis_settings=WorkerSettings.redis_settings,
+                            keep_result=WorkerSettings.keep_result,
+                            keep_result_forever=WorkerSettings.keep_result_forever,
+                            on_startup=WorkerSettings.on_startup,
+                            on_shutdown=WorkerSettings.on_shutdown,
+                        )
+                        _arq_worker_task = asyncio.create_task(_arq_worker.async_run())
+                        _background_tasks.add(_arq_worker_task)
+                        _arq_worker_task.add_done_callback(_background_task_done)
+                        logger.info("Background task worker started (attempt %d)", attempt + 1)
+                        return True
+                    except Exception as e:
+                        if attempt < max_retries - 1:
+                            logger.warning(
+                                "Background task worker failed to start (attempt %d/%d): %s. Retrying in %.1fs...",
+                                attempt + 1, max_retries, e, retry_delay
+                            )
+                            await asyncio.sleep(retry_delay)
+                        else:
+                            logger.error(
+                                "Background task worker failed to start after %d attempts: %s. "
+                                "Jobs will queue but not execute until Redis is available.",
+                                max_retries, e
+                            )
+                            return False
+
+            # Start worker with retry logic (non-blocking)
+            _start_arq_worker_task = asyncio.create_task(_start_arq_worker_with_retry())
+            _background_tasks.add(_start_arq_worker_task)
 
         yield
 

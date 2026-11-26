@@ -368,6 +368,8 @@ class ConversationIndexer:
         indexed: list[ConversationSummary] = []
         remaining_blocks = limit
         pending_conversations = list(conversations)
+        # Track failed conversations for retry (P1-42)
+        failed: list[tuple[int, str]] = []
         while pending_conversations and remaining_blocks > 0:
             next_round: list[Conversation] = []
             for position, conversation in enumerate(pending_conversations):
@@ -391,12 +393,22 @@ class ConversationIndexer:
                         conversation.id,
                         exc,
                     )
+                    failed.append((conversation.id, str(exc)))
                     continue
                 if summary is None or summary.message_from <= prior_message_to:
                     continue
                 indexed.append(summary)
                 remaining_blocks -= 1
                 next_round.append(conversation)
+
+            # Log failed conversations for monitoring/alerting
+            if failed:
+                logger.warning(
+                    "Conversation backfill batch completed with %d failures out of %d attempts",
+                    len(failed), len(failed) + len(indexed)
+                )
+                for conv_id, error in failed:
+                    logger.warning("  Failed conversation %d: %s", conv_id, error)
             pending_conversations = next_round
 
         repair_query = self._db.query(ConversationSummary).filter(ConversationSummary.embedding_id.is_(None))

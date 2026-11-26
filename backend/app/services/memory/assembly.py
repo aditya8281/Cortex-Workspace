@@ -311,8 +311,10 @@ class ContextAssemblyService:
 
     def _allowance(self, budget_tokens: int, available: int, provider: str) -> int:
         share, minimum, maximum = PROVIDER_LIMITS.get(provider, DEFAULT_PROVIDER_LIMIT)
-        allowance = int(budget_tokens * share)
-        if budget_tokens >= minimum and available >= minimum:
+        # Use 'available' (budget minus fixed prompts) for share calculation
+        # so fixed prompts don't inflate provider allowances.
+        allowance = int(available * share)
+        if available >= minimum:
             allowance = max(allowance, minimum)
         return max(0, min(allowance, maximum, available))
 

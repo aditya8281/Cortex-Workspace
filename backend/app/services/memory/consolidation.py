@@ -241,6 +241,11 @@ class MemoryConsolidator:
         # We need to process all active memories for this user.
         # Page by ascending id, carry winners across pages.
         # Precompute normalized keys once per memory.
+        # Limit the winners list to prevent unbounded memory growth (P1-26).
+        # We only need to compare against recent winners since duplicates
+        # are typically close in ID space (similar memories created around
+        # the same time). Keep at most MAX_WINNERS entries.
+        MAX_WINNERS = 1000
         winners: list[tuple[LongTermMemory, tuple[str, str], str]] = []
         last_id = 0
         while True:
@@ -273,6 +278,9 @@ class MemoryConsolidator:
                 )
                 if winner is None:
                     winners.append((memory, key, text))
+                    # Prevent unbounded growth by evicting oldest winners
+                    if len(winners) > MAX_WINNERS:
+                        winners.pop(0)
                     continue
                 self._merge_into(winner, memory)
                 total_merged += 1
@@ -352,7 +360,18 @@ class MemoryConsolidator:
 
         total_decayed = 0
         last_id = 0
+        # Safety: limit pages to prevent infinite loops (P1-27)
+        max_pages = 1000
+        pages = 0
         while True:
+            if pages >= max_pages:
+                logger.warning(
+                    "Decay stale memories reached max pages (%d) for user %d",
+                    max_pages, user_id
+                )
+                break
+            pages += 1
+
             memories = (
                 self._db.query(LongTermMemory)
                 .filter(
@@ -388,7 +407,18 @@ class MemoryConsolidator:
 
         total_decayed = 0
         last_id = 0
+        # Safety: limit pages to prevent infinite loops (P1-27)
+        max_pages = 1000
+        pages = 0
         while True:
+            if pages >= max_pages:
+                logger.warning(
+                    "Decay stale preferences reached max pages (%d) for user %d",
+                    max_pages, user_id
+                )
+                break
+            pages += 1
+
             preferences = (
                 self._db.query(UserPreference)
                 .filter(

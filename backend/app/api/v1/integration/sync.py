@@ -20,6 +20,21 @@ from backend.app.tasks.worker import enqueue_task
 
 router = APIRouter()
 
+
+def _ensure_watcher_callback() -> None:
+    """Make sure watched paths are auto-indexed.
+
+    The change callback lives on the IndexingOrchestrator. Without it the
+    watcher logs file changes and nothing else — sync states claimed to be
+    "active" while no file was ever indexed (P1-85).
+    """
+    try:
+        from backend.app.services.memory.indexing_orchestrator import get_indexing_orchestrator
+
+        get_indexing_orchestrator()
+    except Exception:
+        logger.warning("Could not install the file watcher callback", exc_info=True)
+
 # ── Platform-aware default sync paths ─────────────────────────────────
 # These are the standard Linux XDG user directories. On other platforms
 # (macOS, Windows) different paths are used. Only paths that actually
@@ -302,7 +317,16 @@ async def start_sync(
 
     embedding_model = payload.embedding_model or settings.EMBEDDING_MODEL_NAME
 
-    repo = db.query(RepoIndex).filter(RepoIndex.repo_path == repo_path).first()
+    # Scope the duplicate check to the current user — another user syncing
+    # the same directory is not a conflict (P0-33).
+    repo = (
+        db.query(RepoIndex)
+        .filter(
+            RepoIndex.user_id == current_user.id,
+            RepoIndex.repo_path == repo_path,
+        )
+        .first()
+    )
     if not repo:
         repo = RepoIndex(
             user_id=current_user.id,
@@ -311,8 +335,7 @@ async def start_sync(
             status="pending",
         )
         db.add(repo)
-        db.commit()
-        db.refresh(repo)
+        db.flush()
 
     existing_state = (
         db.query(SyncState)
@@ -332,15 +355,45 @@ async def start_sync(
                 config_json={"embedding_model": embedding_model},
             )
         )
-        db.commit()
+        db.flush()
 
+    # Watch BEFORE committing: a watcher that cannot be scheduled must not
+    # leave a committed "active" sync state behind (P0-34). The orchestrator
+    # also installs the change callback, so watched paths are auto-indexed.
+    _ensure_watcher_callback()
     watcher = get_file_watcher_v2()
-    watcher.watch(repo_path)
+    if not watcher.is_watching(repo_path):
+        try:
+            watched = watcher.watch(repo_path)
+        except Exception as exc:
+            db.rollback()
+            logger.error("Failed to watch %s: %s", repo_path, exc)
+            raise HTTPException(status_code=500, detail="Failed to watch repository path")
+        if not watched:
+            db.rollback()
+            raise HTTPException(status_code=500, detail="Failed to watch repository path")
+
+    try:
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
 
     try:
         job_id = await enqueue_task("scan_repo_task", repo_path, current_user.id)
     except Exception as e:
         logger.error("Failed to enqueue scan task for %s: %s", repo_path, e)
+        state = (
+            db.query(SyncState)
+            .filter(
+                SyncState.user_id == current_user.id,
+                SyncState.repo_path == repo_path,
+            )
+            .first()
+        )
+        if state is not None:
+            state.status = "failed"
+            db.commit()
         raise HTTPException(status_code=500, detail="Failed to start scan task")
 
     return SyncStartResponse(

@@ -43,6 +43,9 @@ logger = logging.getLogger(__name__)
 
 EMBED_BATCH_SIZE = 32
 
+# Maximum file size to process (50 MB) — larger files are skipped to prevent OOM
+MAX_DOCUMENT_FILE_SIZE = 50 * 1024 * 1024
+
 _PARSERS: dict[DocumentType, object] = {
     DocumentType.PDF: PDFParser(),
     DocumentType.MARKDOWN: MarkdownParser(),
@@ -312,6 +315,15 @@ class DocumentIndexer:
 
     def index_file(self, file_path: str, force: bool = False, user_id: int | None = None) -> bool:
         if not os.path.isfile(file_path):
+            return False
+
+        # Skip files that are too large to prevent OOM (P1-28)
+        try:
+            file_size = os.path.getsize(file_path)
+        except OSError:
+            return False
+        if file_size > MAX_DOCUMENT_FILE_SIZE:
+            logger.warning("Skipping large file %s (%d bytes > %d bytes)", file_path, file_size, MAX_DOCUMENT_FILE_SIZE)
             return False
 
         content_hash = _file_hash(file_path)

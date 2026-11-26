@@ -150,15 +150,19 @@ class LLMManager:
                 return p
         raise RuntimeError("No LLM provider available. Install llama-cpp-python or start Ollama.")
 
-    async def resolve_model_id(self, model: str | None = None) -> str | None:
-        """Resolve aliases to a concrete provider model identifier."""
+    async def resolve_model_id(self, model: str | None = None) -> str:
+        """Resolve aliases to a concrete provider model identifier.
+
+        Raises:
+            RuntimeError: If no provider is available or model cannot be resolved.
+        """
         if model and model.casefold() not in {"local", "default"}:
             return model
-        try:
-            provider = await self._get_active()
-        except Exception:
-            return None
-        return await provider.default_model()
+        provider = await self._get_active()
+        default_model = await provider.default_model()
+        if default_model is None:
+            raise RuntimeError("Provider returned no default model")
+        return default_model
 
     async def resolve_context_window(self, model: str | None = None, db=None) -> int:
         """Resolve model context length from the provider, then catalog, then fallback.

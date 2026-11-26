@@ -1,6 +1,7 @@
 """Standalone health checks for system components."""
 
 import logging
+import threading
 
 from sqlalchemy import text
 
@@ -17,7 +18,6 @@ class HealthService:
         Executes a trivial query in a short-lived thread and times out quickly
         to avoid request hangs if the underlying driver/filesystem is blocked.
         """
-        import threading
 
         result = {"ok": False}
 
@@ -82,15 +82,52 @@ class HealthService:
             return False
 
     @staticmethod
+    def check_embedding_service() -> bool:
+        """Check embedding service availability."""
+        try:
+            from backend.app.services.intelligence.embedding_service import get_embedding_service
+
+            embedder = get_embedding_service()
+            # Try a simple embedding to verify the service works
+            result = embedder.embed_single("health check")
+            return isinstance(result, list) and len(result) > 0
+        except Exception as e:
+            logger.debug("Embedding service health check failed: %s", e)
+            return False
+
+    @staticmethod
+    def check_file_watcher() -> bool:
+        """Check file watcher is running."""
+        try:
+            from backend.app.services.awareness.file_watcher import get_file_watcher_v2
+
+            watcher = get_file_watcher_v2()
+            return watcher.is_running
+        except Exception as e:
+            logger.debug("File watcher health check failed: %s", e)
+            return False
+
+    @staticmethod
+    def check_indexing_pipeline() -> bool:
+        """Check indexing pipeline health (vector DB + embedder + watcher)."""
+        vdb_ok = HealthService.check_qdrant()
+        embed_ok = HealthService.check_embedding_service()
+        watcher_ok = HealthService.check_file_watcher()
+        return vdb_ok and embed_ok and watcher_ok
+
+    @staticmethod
     def check_all() -> dict:
         """Run all health checks and return results."""
         db_ok = HealthService.check_database()
         redis_ok = HealthService.check_redis()
         ollama_ok = HealthService.check_ollama()
         qdrant_ok = HealthService.check_qdrant()
+        embed_ok = HealthService.check_embedding_service()
+        watcher_ok = HealthService.check_file_watcher()
+        indexing_ok = HealthService.check_indexing_pipeline()
 
-        all_ok = all([db_ok, redis_ok, ollama_ok, qdrant_ok])
-        any_ok = any([db_ok, redis_ok, ollama_ok, qdrant_ok])
+        all_ok = all([db_ok, redis_ok, ollama_ok, qdrant_ok, embed_ok, watcher_ok])
+        any_ok = any([db_ok, redis_ok, ollama_ok, qdrant_ok, embed_ok, watcher_ok])
 
         if all_ok:
             status = "healthy"
@@ -106,5 +143,8 @@ class HealthService:
                 "redis": redis_ok,
                 "ollama": ollama_ok,
                 "qdrant": qdrant_ok,
+                "embedding_service": embed_ok,
+                "file_watcher": watcher_ok,
+                "indexing_pipeline": indexing_ok,
             },
         }

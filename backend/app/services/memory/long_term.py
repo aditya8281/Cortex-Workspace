@@ -75,6 +75,41 @@ class LongTermMemoryService:
     ) -> LongTermMemory:
         if category not in CATEGORIES:
             raise ValueError(f"Invalid category: {category}. Must be one of {CATEGORIES}")
+
+        # Fix dual-write race (P1-34): write to filesystem FIRST, then DB.
+        # If filesystem write fails, we never commit to DB.
+        # If DB commit fails after filesystem write, the filesystem entry
+        # becomes orphaned but harmless (no DB reference to it).
+        if self._ws:
+            try:
+                # Create a temporary entry for filesystem write
+                temp_entry = {
+                    "id": 0,  # Placeholder, will be replaced after DB commit
+                    "category": category,
+                    "title": title,
+                    "content": content,
+                    "confidence": 0.5,
+                    "source": source or "",
+                    "source_id": source_id,
+                    "access_count": 0,
+                    "created_at": time.time(),
+                }
+                memories = self._ws.memory.load_memories()
+                # Check for duplicate by title + content hash
+                content_hash = hash((title, content))
+                dupes = [m for m in memories if hash((m.get("title", ""), m.get("content", ""))) == content_hash]
+                if dupes:
+                    existing = dupes[0]
+                    existing.update(temp_entry)
+                    logger.debug("Updated duplicate memory '%s' in filesystem", title)
+                else:
+                    memories.append(temp_entry)
+                self._ws.memory.save_memories(memories)
+            except Exception as exc:
+                logger.warning("Filesystem memory write failed for '%s': %s", title, exc)
+                raise  # Re-raise to prevent DB commit
+
+        # Only commit to DB after filesystem write succeeds
         memory = LongTermMemory(
             user_id=user_id,
             category=category,
@@ -89,26 +124,26 @@ class LongTermMemoryService:
         self.db.add(memory)
         self.db.commit()
         self.db.refresh(memory)
-        self._index_embedding(memory)
 
-        # Dual-write to filesystem
+        # Update filesystem entry with actual DB ID
         if self._ws:
             try:
-                entry = self._store_ids_from_db(memory)
                 memories = self._ws.memory.load_memories()
-                # Check for duplicate by title + content hash
-                content_hash = hash((title, content))
-                dupes = [m for m in memories if hash((m.get("title", ""), m.get("content", ""))) == content_hash]
-                if dupes:
-                    existing = dupes[0]
-                    existing.update(entry)
-                    logger.debug("Updated duplicate memory '%s' in filesystem", title)
-                else:
-                    memories.append(entry)
+                # Find and update the temporary entry with real DB ID
+                for m in memories:
+                    if m.get("id") == 0 and m.get("title") == title and m.get("content") == content:
+                        m["id"] = self._filesystem_id(memory.id)
+                        m["source"] = source or ""
+                        m["source_id"] = source_id
+                        m["tags"] = tags or []
+                        m["created_at"] = memory.created_at.timestamp() if memory.created_at else time.time()
+                        break
                 self._ws.memory.save_memories(memories)
             except Exception as exc:
-                logger.warning("Filesystem memory write failed for '%s': %s", title, exc)
+                logger.warning("Failed to update filesystem memory with DB ID for '%s': %s", title, exc)
+                # Non-fatal: memory exists in DB, filesystem will be synced later
 
+        self._index_embedding(memory)
         return memory
 
     def update(
@@ -153,6 +188,28 @@ class LongTermMemoryService:
             memory.source_id = source_id
         if tags is not None:
             memory.tags = tags
+
+        # Fix dual-write race (P1-34): write to filesystem FIRST, then DB.
+        if self._ws:
+            try:
+                memories = self._ws.memory.load_memories()
+                # Find and update the existing entry
+                fs_id = self._filesystem_id(memory.id)
+                for m in memories:
+                    if m.get("id") == fs_id:
+                        m["category"] = memory.category
+                        m["title"] = memory.title
+                        m["content"] = memory.content
+                        m["confidence"] = memory.confidence
+                        m["source"] = memory.source or ""
+                        m["source_id"] = memory.source_id
+                        m["tags"] = memory.tags or []
+                        m["access_count"] = memory.access_count
+                        break
+                self._ws.memory.save_memories(memories)
+            except Exception as exc:
+                logger.warning("Filesystem memory update failed for id %d: %s", memory_id, exc)
+                raise  # Re-raise to prevent DB commit
 
         memory.embedding_id = None
         self.db.commit()
