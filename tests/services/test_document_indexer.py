@@ -18,7 +18,7 @@ def indexer(db_session: Session):
         {
             "embed_batch": lambda self, texts, model=None: [[0.1] * 768 for _ in texts],
             "embed_single": lambda self, text, model=None: [0.1] * 768,
-            "compute_embedding_id": lambda self, text: "test_id_" + text[:8],
+            "compute_embedding_id": lambda self, text, file_path=None, chunk_index=None: "test_id_" + text[:8],
         },
     )()
     mock_vdb = type(

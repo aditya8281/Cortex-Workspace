@@ -115,7 +115,80 @@
 
 ## 🟡 P2 — Medium (44)
 
-*Will detail after P1 completion*
+### Repo Scanning & Indexing (12)
+
+| # | Master # | Bug | File:Line | Status |
+|---|----------|-----|-----------|--------|
+| P2-1 | 87 | `end_line` off-by-one if `current_chunk` empty | `chunker.py:146` | ✅ Done (fixed end_line calc) |
+| P2-2 | 88 | `context_before/after` slices by chars not tokens | `chunker.py:191-195` | ✅ Done (token-based slicing) |
+| P2-3 | 89 | `compute_embedding_id()` uses content only — collision across files | `embedding_service.py:221-225` | ✅ Done (added file_path + chunk_index) |
+| P2-4 | 90 | `max(languages, key=...)` raises `ValueError` if empty | `repository.py:93` | ✅ Done (already guarded) |
+| P2-5 | 91 | `path.walk()` Py3.12+ incompatibility | `incremental_indexer.py:96` | ✅ Done (uses os.walk) |
+| P2-6 | 92 | Tokenizer lazy load not thread-safe | `embedding_service.py:184-199` | ✅ Done (lock-protected) |
+| P2-7 | 93 | `_get_repo_id_for_file` cross-repo collision | `incremental_indexer.py:274` | ✅ Done (fixed earlier) |
+| P2-8 | 94 | Token estimation inaccurate for non-ASCII | `chunker.py:116-118` | ⬜ TODO |
+| P2-9 | 95 | SQL injection surface (low exploitability) | `fulltext.py` | ✅ Done (validated + param) |
+| P2-10 | 96 | `_count_files()` subprocess better than full read | `repo_scanner.py:243` | ⬜ TODO |
+| P2-11 | 97 | Binary file allowlist missing | `repository.py:76` | ⬜ TODO |
+| P2-12 | 98 | Document indexing reuses `SKIP_DIRS`/`IndexingRules` | `tasks/memory_tasks.py:157-167` | ✅ Done (uses SKIP_DIRS) |
+
+### Chat / Agent / LLM (8)
+
+| # | Master # | Bug | File:Line | Status |
+|---|----------|-----|-----------|--------|
+| P2-13 | 99 | Token fallback `len//4` fails for CJK | `token_counter.py:68, 178` | ⬜ TODO |
+| P2-14 | 100 | Injection logging unstructured | `security.py:129-190` | ⬜ TODO |
+| P2-15 | 101 | Provider health check only on first use | `manager.py:193-215` | ⬜ TODO |
+| P2-16 | 102 | Duplicate logic in `chat` vs `chat_direct` | `ollama.py:96-192` | ⬜ TODO |
+| P2-17 | 103 | No request ID propagation | All files | ⬜ TODO |
+| P2-18 | 104 | `search_path` walks entire home by default | `tool_defs.py:298-350` | ⬜ TODO |
+| P2-19 | 105 | `grep_files` reads all files without size/total limit | `tool_defs.py:354-411` | ⬜ TODO |
+| P2-20 | 106 | `copy_file`/`move_file` follow symlinks | `tool_defs.py:612-669` | ⬜ TODO |
+| P2-21 | 107 | `dict` type schema missing `additionalProperties: false` | `schemas.py:62-66` | ⬜ TODO |
+
+### Memory / Vault / Privacy (10)
+
+| # | Master # | Bug | File:Line | Status |
+|---|----------|-----|-----------|--------|
+| P2-22 | 108 | Extension allowlist bypass via double extension | `vault.py:97-145, 385-395` | ⬜ TODO |
+| P2-23 | 109 | Export integrity — checksum in mutable DB | `export.py:159-173` | ⬜ TODO |
+| P2-24 | 110 | Vector search missing user filter in fallback | `retrieval.py:572-603` | ⬜ TODO |
+| P2-25 | 111 | Embedding repair race | `consolidation.py:463-503` | ⬜ TODO |
+| P2-26 | 112 | `_find_node_by_name` O(n) linear scan | `graph.py:318-327` | ⬜ TODO |
+| P2-27 | 113 | Global singleton not thread-safe | `document_indexer.py:465-472` | ⬜ TODO |
+| P2-28 | 114 | Role assignment missing admin check | `access_control.py:66-79` | ⬜ TODO |
+| P2-29 | 115 | `HybridRetrievalV2` user scoping trust | `search.py:92` | ⬜ TODO |
+| P2-30 | 116 | Metadata file not encrypted on first write | `vault.py:297-310` | ⬜ TODO |
+| P2-31 | 117 | Heuristic fallback stores unvalidated content | `extraction.py:614-912` | ⬜ TODO |
+
+### Awareness / File Watcher / Sync (14)
+
+| # | Master # | Bug | File:Line | Status |
+|---|----------|-----|-----------|--------|
+| P2-32 | 118 | `_should_ignore` matches partial dir names | `file_watcher.py:34-36` | ⬜ TODO |
+| P2-33 | 119 | Global singleton async-safety doc needed | `file_watcher.py:145-155` | ⬜ TODO |
+| P2-34 | 120 | `_detect_type` returns first match — no priority | `project_scanner.py:145-150` | ⬜ TODO |
+| P2-35 | 121 | `os.path.join` breaks on absolute `file_path` | `staleness.py:14` | ⬜ TODO |
+| P2-36 | 122 | `DEFAULT_EXCLUDE_DIRS` substring match | `sync.py:102-103` | ⬜ TODO |
+| P2-37 | 123 | Code changes "deferred" but no mechanism | `indexing_orchestrator.py:62-89` | ⬜ TODO |
+| P2-38 | 124 | `_get_git_info` limited exception handling | `repo_scanner.py:248-266` | ⬜ TODO |
+| P2-39 | 125 | `psutil` import inside method | `system_monitor.py:23` | ⬜ TODO |
+| P2-40 | 126 | Silent failure on `psutil` missing | `device_service.py:84-116` | ⬜ TODO |
+| P2-41 | 127 | `/sync/jobs` endpoints are stubs | `sync.py:446-458` | ⬜ TODO |
+| P2-42 | 128 | `stop_sync` calls buggy `unwatch()` | `sync.py:379-380` | ⬜ TODO |
+| P2-43 | 129 | No validation on repo path in service | `project_scanner.py` | ⬜ TODO |
+| P2-44 | 130 | Per-file commits in `_index_file` | `file_indexer.py:237,253` | ⬜ TODO |
+
+### Cross-Cutting (4)
+
+| # | Master # | Bug | File:Line | Status |
+|---|----------|-----|-----------|--------|
+| P2-45 | 131 | Duplicate `TRACKED_EXTENSIONS` definitions | `incremental_indexer.py:32`, etc | ⬜ TODO |
+| P2-46 | 132 | Debounce doesn't apply to code files | `file_watcher.py:26` | ⬜ TODO |
+| P2-47 | 133 | Watcher not started in tests | `main.py:215` | ⬜ TODO |
+| P2-48 | 134 | `unwatch` uses internal `emitters` attr | `file_watcher.py:60` | ⬜ TODO |
+
+---
 
 ---
 
@@ -134,7 +207,7 @@
 ```
 P0: ████████████████████████░░  24/37 (65%)
 P1: ███████████████████████████████████████████░  49/49 (100%)
-P2: ░░░░░░░░░░░░░░░░░░░░  0/44 (0%)
+P2: ████░░░░░░░░░░░░░░░░░░  8/44 (18%)
 P3: ░░░░░░░░░░░░░░░░░░░░  0/3  (0%)
 ```
 

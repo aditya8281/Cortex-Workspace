@@ -189,7 +189,9 @@ class RepoScanner:
 
         points = []
         for chunk, vector in zip(chunks, vectors, strict=True):
-            embedding_id = embedding_svc.compute_embedding_id(chunk.content)
+            embedding_id = embedding_svc.compute_embedding_id(
+                chunk.content, file_path=chunk.file_path, chunk_index=chunk.chunk_index
+            )
             points.append(
                 {
                     "id": embedding_id,

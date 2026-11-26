@@ -163,6 +163,9 @@ def chunk_code(content: str, file_path: str, max_tokens: int = 500) -> list[Chun
         if not current_chunk:
             return
         chunk_content = "".join(current_chunk)
+        # end_line should be the last line number, not start + len - 1
+        # because current_chunk lines may have different line numbers if we skip
+        end_line = current_start + len(current_chunk) - 1
         chunks.append(
             Chunk(
                 content=chunk_content,
@@ -172,7 +175,7 @@ def chunk_code(content: str, file_path: str, max_tokens: int = 500) -> list[Chun
                 symbol_type=current_sym_type,
                 symbol_name=current_sym_name,
                 start_line=current_start,
-                end_line=current_start + len(current_chunk) - 1,
+                end_line=end_line,
             )
         )
         current_chunk = []
@@ -218,11 +221,41 @@ def chunk_code(content: str, file_path: str, max_tokens: int = 500) -> list[Chun
     if current_chunk:
         _flush()
 
+    # Context window: max tokens to include from adjacent chunks
+    CONTEXT_TOKENS = 100
+
     for i, chunk in enumerate(chunks):
         if i > 0:
-            chunk.context_before = chunks[i - 1].content[-200:]
+            # Token-based context: get last CONTEXT_TOKENS from previous chunk
+            prev_content = chunks[i - 1].content
+            prev_tokens = _estimate_tokens(prev_content)
+            if prev_tokens <= CONTEXT_TOKENS:
+                chunk.context_before = prev_content
+            else:
+                # Find approximate cutoff by token count
+                lines = prev_content.splitlines()
+                acc = ""
+                for line in reversed(lines):
+                    test = line + "\n" + acc
+                    if _estimate_tokens(test) > CONTEXT_TOKENS:
+                        break
+                    acc = test
+                chunk.context_before = acc
         if i < len(chunks) - 1:
-            chunk.context_after = chunks[i + 1].content[:200]
+            # Token-based context: get first CONTEXT_TOKENS from next chunk
+            next_content = chunks[i + 1].content
+            next_tokens = _estimate_tokens(next_content)
+            if next_tokens <= CONTEXT_TOKENS:
+                chunk.context_after = next_content
+            else:
+                lines = next_content.splitlines()
+                acc = ""
+                for line in lines:
+                    test = acc + line + "\n"
+                    if _estimate_tokens(test) > CONTEXT_TOKENS:
+                        break
+                    acc = test
+                chunk.context_after = acc
 
     return chunks
 

@@ -446,7 +446,9 @@ class DocumentIndexer:
 
         points = []
         for db_chunk, embedding in zip(db_chunks, embeddings, strict=False):
-            embedding_id = self._embedder.compute_embedding_id(db_chunk.content)
+            embedding_id = self._embedder.compute_embedding_id(
+                db_chunk.content, file_path=doc.path, chunk_index=db_chunk.chunk_index
+            )
             db_chunk.embedding_id = embedding_id
             points.append(
                 {

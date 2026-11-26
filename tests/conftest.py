@@ -153,7 +153,9 @@ def fixture_client():
     mock_embedder = MagicMock()
     mock_embedder.embed_single = MagicMock(return_value=[0.1] * 128)
     mock_embedder.embed_batch = MagicMock(return_value=[[0.1] * 128])
-    mock_embedder.compute_embedding_id = MagicMock(return_value="test_id")
+    mock_embedder.compute_embedding_id = MagicMock(
+        side_effect=lambda text, file_path=None, chunk_index=None: "test_id"
+    )
 
     mock_fw = MagicMock()
 
@@ -186,7 +188,7 @@ def _mock_external_services():
     mock_embedder = MagicMock()
     mock_embedder.embed_single.return_value = [0.1] * 768
     mock_embedder.embed_batch.side_effect = lambda texts: [[0.1] * 768 for _ in texts]
-    mock_embedder.compute_embedding_id.return_value = "test-embedding-id"
+    mock_embedder.compute_embedding_id.side_effect = lambda text, file_path=None, chunk_index=None: "test-embedding-id"
 
     mock_cache = MagicMock()
     mock_cache.get.return_value = None

@@ -289,11 +289,22 @@ class EmbeddingService:
             return model or settings.EMBEDDING_MODEL_NAME
         return "mock-embedding"
 
-    def compute_embedding_id(self, text: str) -> str:
-        """Compute a deterministic embedding ID for deduplication."""
+    def compute_embedding_id(self, text: str, file_path: str | None = None, chunk_index: int | None = None) -> str:
+        """Compute a deterministic embedding ID for deduplication.
+
+        Includes file_path and chunk_index to prevent collisions
+        when the same content appears in different files/chunks.
+        """
         import hashlib
 
-        return hashlib.sha256(text.encode()).hexdigest()[:32]
+        # Include file_path and chunk_index to prevent cross-file collisions
+        parts = [text]
+        if file_path:
+            parts.append(file_path)
+        if chunk_index is not None:
+            parts.append(str(chunk_index))
+        combined = "\x00".join(parts)
+        return hashlib.sha256(combined.encode()).hexdigest()[:32]
 
 
 _embedding_service: EmbeddingService | None = None

@@ -40,7 +40,9 @@ class MemoryManager:
         tags: list[str] | None = None,
     ) -> KnowledgeEntry:
         """Create a knowledge entry with vector embedding."""
-        embedding_id = self._embedder.compute_embedding_id(f"{title}\n{content}")
+        embedding_id = self._embedder.compute_embedding_id(
+            f"{title}\n{content}", file_path=source_path or title, chunk_index=0
+        )
 
         entry = KnowledgeEntry(
             user_id=user_id,
@@ -178,7 +180,9 @@ class MemoryManager:
         if changed:
             if title is not None or content is not None:
                 new_text = f"{entry.title}\n{entry.content}"
-                new_embedding_id = self._embedder.compute_embedding_id(new_text)
+                new_embedding_id = self._embedder.compute_embedding_id(
+                    new_text, file_path=entry.source_path or entry.title, chunk_index=0
+                )
                 entry.embedding_id = new_embedding_id
                 vector = self._embedder.embed_single(entry.content)
                 self._vector_db.upsert(
