@@ -295,15 +295,15 @@ async def list_directory(path: str = ".") -> str:
 
 
 @tool(description="Find a file or directory by name on the filesystem", category="files")
-async def search_path(name: str, start_dir: str = "~", max_depth: int = 3) -> str:
+async def search_path(name: str, start_dir: str = ".", max_depth: int = 3) -> str:
     """Search for a file or directory by name on the filesystem.
 
-    Walks the directory tree starting from start_dir (default: home directory),
+    Walks the directory tree starting from start_dir (default: current directory),
     looking for files/directories whose name matches the query.
 
     Args:
         name: Filename or directory name to search for (case-insensitive substring)
-        start_dir: Directory to start searching from (default: ~)
+        start_dir: Directory to start searching from (default: current directory)
         max_depth: Maximum directory depth to search (default 3, max 6)
     """
     max_depth = min(max_depth, 6)
@@ -351,13 +351,15 @@ async def search_path(name: str, start_dir: str = "~", max_depth: int = 3) -> st
 
 
 @tool(description="Search for text patterns in files (like grep)", category="code")
-async def grep_files(pattern: str, path: str = ".", max_results: int = 50) -> str:
+async def grep_files(pattern: str, path: str = ".", max_results: int = 50, max_file_size: int = 1_000_000, max_total_size: int = 10_000_000) -> str:
     """Search for a regex pattern in files within the given directory.
 
     Args:
         pattern: Regex pattern to search for
         path: Directory to search in (relative to workspace root)
         max_results: Maximum match lines to return (default 50)
+        max_file_size: Maximum size of individual files to search in bytes (default 1MB)
+        max_total_size: Maximum total bytes to read across all files (default 10MB)
     """
     try:
         target = ensure_within_workspace(path)
@@ -375,20 +377,35 @@ async def grep_files(pattern: str, path: str = ".", max_results: int = 50) -> st
     except re.error as exc:
         return f"Error: invalid regex pattern — {exc}"
 
+    # Reuse BINARY_EXTENSIONS from repository module
+    from backend.app.services.awareness.repository import BINARY_EXTENSIONS
+
     matches: list[tuple[str, int, str]] = []
+    total_bytes_read = 0
     try:
         for file_path in target.rglob("*"):
             if not file_path.is_file():
                 continue
-            # Skip binary and hidden
+            # Skip binary, hidden, and large files
             if file_path.name.startswith("."):
                 continue
             ext = file_path.suffix.lower()
-            if ext in (".pyc", ".pyo", ".so", ".dll", ".dylib", ".exe", ".bin", ".o", ".a"):
+            if ext in BINARY_EXTENSIONS:
                 continue
+            try:
+                stat = file_path.stat()
+                if stat.st_size > max_file_size:
+                    continue
+            except (OSError, PermissionError):
+                continue
+
+            # Check total size budget
+            if total_bytes_read + stat.st_size > max_total_size:
+                break
 
             try:
                 text = file_path.read_text("utf-8", errors="replace")
+                total_bytes_read += len(text.encode("utf-8"))
                 for i, line in enumerate(text.split("\n"), 1):
                     if compiled.search(line):
                         rel_path = str(file_path.relative_to(target))
@@ -613,6 +630,8 @@ async def edit_file(path: str, old_string: str, new_string: str, replace_all: bo
 async def copy_file(source: str, destination: str) -> str:
     """Copy a file or directory from source to destination.
 
+    Does not follow symlinks — copies the symlink itself, not the target.
+
     Args:
         source: Path to the source file or directory
         destination: Path to the destination
@@ -629,12 +648,18 @@ async def copy_file(source: str, destination: str) -> str:
     import shutil as _shutil
 
     try:
-        if src.is_dir():
-            _shutil.copytree(src, dst, dirs_exist_ok=True)
+        if src.is_symlink():
+            # Copy the symlink itself, not the target
+            link_target = src.readlink()
+            dst.symlink_to(link_target)
+            return f"Copied symlink {source} -> {destination}"
+        elif src.is_dir():
+            # copytree with symlinks=False (default) doesn't follow symlinks inside
+            _shutil.copytree(src, dst, dirs_exist_ok=True, symlinks=False)
             return f"Copied directory {source} -> {destination}"
         else:
             dst.parent.mkdir(parents=True, exist_ok=True)
-            _shutil.copy2(src, dst)
+            _shutil.copy2(src, dst, follow_symlinks=False)
             return f"Copied file {source} -> {destination} ({dst.stat().st_size} bytes)"
     except PermissionError:
         return "Error: permission denied"
@@ -645,6 +670,8 @@ async def copy_file(source: str, destination: str) -> str:
 @tool(description="Move or rename a file or directory", requires_approval=False, category="files")
 async def move_file(source: str, destination: str) -> str:
     """Move or rename a file or directory.
+
+    Does not follow symlinks — moves the symlink itself, not the target.
 
     Args:
         source: Path to the source file or directory
@@ -661,6 +688,7 @@ async def move_file(source: str, destination: str) -> str:
 
     try:
         dst.parent.mkdir(parents=True, exist_ok=True)
+        # rename() doesn't follow symlinks - it moves the symlink itself
         src.rename(dst)
         return f"Moved {source} -> {destination}"
     except PermissionError:

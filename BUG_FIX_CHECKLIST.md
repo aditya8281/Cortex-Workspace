@@ -136,14 +136,14 @@
 
 | # | Master # | Bug | File:Line | Status |
 |---|----------|-----|-----------|--------|
-| P2-13 | 99 | Token fallback `len//4` fails for CJK | `token_counter.py:68, 178` | ⬜ TODO |
+| P2-13 | 99 | Token fallback `len//4` fails for CJK | `token_counter.py:68, 178` | ✅ Done (CJK-aware estimation in token_counter.py) |
 | P2-14 | 100 | Injection logging unstructured | `security.py:129-190` | ✅ Done (structured logging with correlation IDs) |
 | P2-15 | 101 | Provider health check only on first use | `manager.py:193-215` | ⬜ TODO |
 | P2-16 | 102 | Duplicate logic in `chat` vs `chat_direct` | `ollama.py:96-192` | ⬜ TODO |
 | P2-17 | 103 | No request ID propagation | All files | ⬜ TODO |
-| P2-18 | 104 | `search_path` walks entire home by default | `tool_defs.py:298-350` | ⬜ TODO |
-| P2-19 | 105 | `grep_files` reads all files without size/total limit | `tool_defs.py:354-411` | ⬜ TODO |
-| P2-20 | 106 | `copy_file`/`move_file` follow symlinks | `tool_defs.py:612-669` | ⬜ TODO |
+| P2-18 | 104 | `search_path` walks entire home by default | `tool_defs.py:298-350` | ✅ Done (default to current directory) |
+| P2-19 | 105 | `grep_files` reads all files without size/total limit | `tool_defs.py:354-411` | ✅ Done (file size + total size limits) |
+| P2-20 | 106 | `copy_file`/`move_file` follow symlinks | `tool_defs.py:612-669` | ✅ Done (symlinks=False, follow_symlinks=False) |
 | P2-21 | 107 | `dict` type schema missing `additionalProperties: false` | `schemas.py:62-66` | ⬜ TODO |
 
 ### Memory / Vault / Privacy (10)
@@ -207,7 +207,7 @@
 ```
 P0: ████████████████████████░░  24/37 (65%)
 P1: ███████████████████████████████████████████░  49/49 (100%)
-P2: ████████░░░░░░░░░░░░  13/44 (30%)
+P2: ██████████░░░░░░░░░░  17/44 (39%)
 P3: ░░░░░░░░░░░░░░░░░░░░  0/3  (0%)
 ```
 
