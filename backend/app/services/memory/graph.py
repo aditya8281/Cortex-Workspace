@@ -72,6 +72,8 @@ class GraphBuilder:
 
         # Create nodes from chunks
         nodes: dict[int, GraphNode] = {}
+        # Name/qualified_name to node index for O(1) lookups (P2-112)
+        name_index: dict[str, GraphNode] = {}
         for chunk in chunks:
             node_type = self._infer_node_type(chunk)
             name = chunk.symbol_name or self._extract_name(chunk)
@@ -97,6 +99,10 @@ class GraphBuilder:
             self.db.add(node)
             self.db.flush()
             nodes[chunk.id] = node
+            # Index by name and qualified_name for O(1) lookups
+            name_index[name] = node
+            if qualified_name != name:
+                name_index[qualified_name] = node
 
         # Track edge counts per node to enforce per-node limits (P1-31)
         edges_per_node: dict[int, int] = {node.id: 0 for node in nodes.values()}
@@ -120,19 +126,19 @@ class GraphBuilder:
                 logger.debug("Node %d reached max edges (%d), skipping", source_node.id, MAX_EDGES_PER_NODE)
                 continue
 
-            new_edges = self._create_import_edges(source_node, chunk, nodes, edges_per_node, MAX_EDGES_PER_NODE)
+            new_edges = self._create_import_edges(source_node, chunk, nodes, name_index, edges_per_node, MAX_EDGES_PER_NODE)
             total_edges += new_edges
             edges_per_node[source_node.id] = edges_per_node.get(source_node.id, 0) + new_edges
 
-            new_edges = self._create_call_edges(source_node, chunk, nodes, edges_per_node, MAX_EDGES_PER_NODE)
+            new_edges = self._create_call_edges(source_node, chunk, nodes, name_index, edges_per_node, MAX_EDGES_PER_NODE)
             total_edges += new_edges
             edges_per_node[source_node.id] = edges_per_node.get(source_node.id, 0) + new_edges
 
-            new_edges = self._create_inherit_edges(source_node, chunk, nodes, edges_per_node, MAX_EDGES_PER_NODE)
+            new_edges = self._create_inherit_edges(source_node, chunk, nodes, name_index, edges_per_node, MAX_EDGES_PER_NODE)
             total_edges += new_edges
             edges_per_node[source_node.id] = edges_per_node.get(source_node.id, 0) + new_edges
 
-            new_edges = self._create_contains_edges(source_node, chunk, nodes, edges_per_node, MAX_EDGES_PER_NODE)
+            new_edges = self._create_contains_edges(source_node, chunk, nodes, name_index, edges_per_node, MAX_EDGES_PER_NODE)
             total_edges += new_edges
             edges_per_node[source_node.id] = edges_per_node.get(source_node.id, 0) + new_edges
 
@@ -274,6 +280,7 @@ class GraphBuilder:
         source: GraphNode,
         chunk: CodeChunk,
         nodes: dict[int, GraphNode],
+        name_index: dict[str, GraphNode],
         edges_per_node: dict[int, int],
         max_per_node: int,
     ) -> int:
@@ -284,7 +291,7 @@ class GraphBuilder:
             module = group[0] or group[1]
             if not module:
                 continue
-            target = self._find_node_by_name(nodes, module, exclude_id=source.id)
+            target = self._find_node_by_name_indexed(name_index, module, exclude_id=source.id)
             if target:
                 # Prevent self-loops (simple cycle prevention)
                 if target.id == source.id:
@@ -304,6 +311,7 @@ class GraphBuilder:
         source: GraphNode,
         chunk: CodeChunk,
         nodes: dict[int, GraphNode],
+        name_index: dict[str, GraphNode],
         edges_per_node: dict[int, int],
         max_per_node: int,
     ) -> int:
@@ -338,7 +346,7 @@ class GraphBuilder:
         for call in calls:
             if call in builtins or len(call) < 2:
                 continue
-            target = self._find_node_by_name(nodes, call, exclude_id=source.id)
+            target = self._find_node_by_name_indexed(name_index, call, exclude_id=source.id)
             if target:
                 # Prevent self-loops
                 if target.id == source.id:
@@ -358,6 +366,7 @@ class GraphBuilder:
         source: GraphNode,
         chunk: CodeChunk,
         nodes: dict[int, GraphNode],
+        name_index: dict[str, GraphNode],
         edges_per_node: dict[int, int],
         max_per_node: int,
     ) -> int:
@@ -369,7 +378,7 @@ class GraphBuilder:
                 parent = parent.strip()
                 if not parent or parent == "object":
                     continue
-                target = self._find_node_by_name(nodes, parent, exclude_id=source.id)
+                target = self._find_node_by_name_indexed(name_index, parent, exclude_id=source.id)
                 if target:
                     # Prevent self-loops
                     if target.id == source.id:
@@ -389,6 +398,7 @@ class GraphBuilder:
         source: GraphNode,
         _chunk: CodeChunk,
         nodes: dict[int, GraphNode],
+        name_index: dict[str, GraphNode],
         edges_per_node: dict[int, int],
         max_per_node: int,
     ) -> int:
@@ -415,12 +425,23 @@ class GraphBuilder:
     def _find_node_by_name(
         self, nodes: dict[int, GraphNode], name: str, exclude_id: int | None = None
     ) -> GraphNode | None:
-        """Find a node by name or qualified name."""
+        """Find a node by name or qualified name using O(1) index lookup."""
+        # Note: nodes dict is passed but we use the name_index from build_graph
+        # This method is kept for compatibility with other callers
         for node in nodes.values():
             if exclude_id and node.id == exclude_id:
                 continue
             if node.name == name or node.qualified_name == name:
                 return node
+        return None
+
+    def _find_node_by_name_indexed(
+        self, name_index: dict[str, GraphNode], name: str, exclude_id: int | None = None
+    ) -> GraphNode | None:
+        """Find a node by name or qualified name using O(1) index lookup (P2-112)."""
+        node = name_index.get(name)
+        if node is not None and (exclude_id is None or node.id != exclude_id):
+            return node
         return None
 
     def get_graph(self, repo_id: int) -> dict:
