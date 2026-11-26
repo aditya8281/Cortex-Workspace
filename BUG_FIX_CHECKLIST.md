@@ -137,7 +137,7 @@
 | # | Master # | Bug | File:Line | Status |
 |---|----------|-----|-----------|--------|
 | P2-13 | 99 | Token fallback `len//4` fails for CJK | `token_counter.py:68, 178` | ⬜ TODO |
-| P2-14 | 100 | Injection logging unstructured | `security.py:129-190` | ⬜ TODO |
+| P2-14 | 100 | Injection logging unstructured | `security.py:129-190` | ✅ Done (structured logging with correlation IDs) |
 | P2-15 | 101 | Provider health check only on first use | `manager.py:193-215` | ⬜ TODO |
 | P2-16 | 102 | Duplicate logic in `chat` vs `chat_direct` | `ollama.py:96-192` | ⬜ TODO |
 | P2-17 | 103 | No request ID propagation | All files | ⬜ TODO |
@@ -207,7 +207,7 @@
 ```
 P0: ████████████████████████░░  24/37 (65%)
 P1: ███████████████████████████████████████████░  49/49 (100%)
-P2: ███████░░░░░░░░░░░░░  12/44 (27%)
+P2: ████████░░░░░░░░░░░░  13/44 (30%)
 P3: ░░░░░░░░░░░░░░░░░░░░  0/3  (0%)
 ```
 

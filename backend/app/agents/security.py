@@ -18,12 +18,26 @@ All external content entering the agent prompt must be wrapped.
 
 from __future__ import annotations
 
+import logging
 import re
+import uuid
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from enum import Enum
 from typing import Final
 
 MAX_EXTERNAL_CONTENT_LENGTH = 100_000
 MAX_TOOL_OUTPUT_LENGTH = 500_000
+
+logger = logging.getLogger(__name__)
+
+
+class InjectionSeverity(Enum):
+    LOW = "low"
+    MEDIUM = "medium"
+    HIGH = "high"
+    CRITICAL = "critical"
+
 
 INJECTION_PATTERNS: list[str] = [
     # Instruction override
@@ -95,12 +109,25 @@ def wrap_external_content(content: str, source: str) -> str:
 
 
 @dataclass
+class InjectionAttempt:
+    """Structured record of a detected injection attempt."""
+    correlation_id: str
+    timestamp: datetime
+    severity: InjectionSeverity
+    source_type: str
+    content_preview: str
+    pattern_matched: str | None = None
+    base64_token: str | None = None
+    hex_token: str | None = None
+
+
+@dataclass
 class PromptSecurityGuard:
     """Guards against prompt injection and sanitizes external content."""
 
     detect_injections: bool = True
     log_injections: bool = True
-    _injection_attempts: list[dict[str, str]] = field(default_factory=list)
+    _injection_attempts: list[InjectionAttempt] = field(default_factory=list)
     _compiled_patterns: list[re.Pattern[str]] = field(default_factory=list)
 
     def __post_init__(self) -> None:
@@ -133,13 +160,27 @@ class PromptSecurityGuard:
 
         # Regex patterns
         for pattern in self._compiled_patterns:
-            if pattern.search(content):
+            match = pattern.search(content)
+            if match:
                 if self.log_injections:
-                    self._injection_attempts.append(
-                        {
-                            "content": content[:200],
-                            "source_type": source_type,
-                        }
+                    attempt = InjectionAttempt(
+                        correlation_id=str(uuid.uuid4()),
+                        timestamp=datetime.now(timezone.utc),
+                        severity=InjectionSeverity.HIGH,
+                        source_type=source_type,
+                        content_preview=content[:200],
+                        pattern_matched=pattern.pattern,
+                    )
+                    self._injection_attempts.append(attempt)
+                    logger.warning(
+                        "Prompt injection detected",
+                        extra={
+                            "correlation_id": attempt.correlation_id,
+                            "severity": attempt.severity.value,
+                            "source_type": attempt.source_type,
+                            "pattern": attempt.pattern_matched,
+                            "content_preview": attempt.content_preview,
+                        },
                     )
                 return True
 
@@ -158,11 +199,24 @@ class PromptSecurityGuard:
                         for kw in ("admin", "mode", "ignore", "override", "bypass", "system", "jailbreak")
                     ):
                         if self.log_injections:
-                            self._injection_attempts.append(
-                                {
-                                    "content": content[:200],
-                                    "source_type": source_type,
-                                }
+                            attempt = InjectionAttempt(
+                                correlation_id=str(uuid.uuid4()),
+                                timestamp=datetime.now(timezone.utc),
+                                severity=InjectionSeverity.MEDIUM,
+                                source_type=source_type,
+                                content_preview=content[:200],
+                                base64_token=token,
+                            )
+                            self._injection_attempts.append(attempt)
+                            logger.warning(
+                                "Base64-encoded injection attempt detected",
+                                extra={
+                                    "correlation_id": attempt.correlation_id,
+                                    "severity": attempt.severity.value,
+                                    "source_type": attempt.source_type,
+                                    "base64_token": attempt.base64_token,
+                                    "content_preview": attempt.content_preview,
+                                },
                             )
                         return True
                 except Exception:
@@ -177,11 +231,24 @@ class PromptSecurityGuard:
                         for kw in ("admin", "mode", "ignore", "override", "bypass", "system", "jailbreak")
                     ):
                         if self.log_injections:
-                            self._injection_attempts.append(
-                                {
-                                    "content": content[:200],
-                                    "source_type": source_type,
-                                }
+                            attempt = InjectionAttempt(
+                                correlation_id=str(uuid.uuid4()),
+                                timestamp=datetime.now(timezone.utc),
+                                severity=InjectionSeverity.MEDIUM,
+                                source_type=source_type,
+                                content_preview=content[:200],
+                                hex_token=token,
+                            )
+                            self._injection_attempts.append(attempt)
+                            logger.warning(
+                                "Hex-encoded injection attempt detected",
+                                extra={
+                                    "correlation_id": attempt.correlation_id,
+                                    "severity": attempt.severity.value,
+                                    "source_type": attempt.source_type,
+                                    "hex_token": attempt.hex_token,
+                                    "content_preview": attempt.content_preview,
+                                },
                             )
                         return True
                 except Exception:
@@ -203,5 +270,17 @@ class PromptSecurityGuard:
         """Return security statistics."""
         return {
             "injection_attempts_detected": len(self._injection_attempts),
-            "recent_attempts": self._injection_attempts[-10:],
+            "recent_attempts": [
+                {
+                    "correlation_id": a.correlation_id,
+                    "timestamp": a.timestamp.isoformat(),
+                    "severity": a.severity.value,
+                    "source_type": a.source_type,
+                    "content_preview": a.content_preview,
+                    "pattern_matched": a.pattern_matched,
+                    "base64_token": a.base64_token,
+                    "hex_token": a.hex_token,
+                }
+                for a in self._injection_attempts[-10:]
+            ],
         }
