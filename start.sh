@@ -266,10 +266,8 @@ _start_pg_native() {
     ok "PostgreSQL ready (port $CORTEX_PG_PORT)."
 }
 
-stop_postgres() {
-    [ -n "${PG_BIN_DIR:-}" ] && [ -d "$CORTEX_PG_DATA" ] && \
-        "$PG_BIN_DIR/pg_ctl" -D "$CORTEX_PG_DATA" stop -m fast > /dev/null 2>&1 || true
-}
+# PostgreSQL is intentionally NOT stopped on shutdown — .env points at it and
+# the cluster holds the user's data. The next start.sh reuses it.
 
 ensure_postgres
 
@@ -622,22 +620,67 @@ fi
 # ── Phase 4: Find available ports for dev servers ──────────────────────
 header "[Phase 4/5] Finding available ports for dev servers..."
 
-# Adopt a healthy backend that is already running instead of starting a
+# ── Backend health helpers ───────────────────────────────────────────────
+# "alive" only means the HTTP server answers. A backend whose database is
+# unreachable answers /health/live with 200 while every real request fails
+# with 500 — that is exactly the "frontend and backend not connected" state.
+# Adoption therefore requires READINESS (database reachable), not liveness.
+backend_live() {
+    curl -fsS --max-time 3 "http://localhost:$1/api/v1/health/live" >/dev/null 2>&1
+}
+
+backend_ready() {
+    curl -fsS --max-time 5 "http://localhost:$1/api/v1/health/ready" >/dev/null 2>&1
+}
+
+# Stop whatever process listens on a port (used to replace a broken backend).
+stop_port_listener() {
+    local port="$1"
+    local pids=""
+    if command -v lsof >/dev/null 2>&1; then
+        pids=$(lsof -ti ":$port" 2>/dev/null || true)
+    fi
+    if [ -z "$pids" ] && command -v fuser >/dev/null 2>&1; then
+        pids=$(fuser -n tcp "$port" 2>/dev/null || true)
+    fi
+    [ -z "$pids" ] && return 0
+    # shellcheck disable=SC2086
+    kill $pids 2>/dev/null || true
+    for _i in $(seq 1 20); do
+        ss -tln 2>/dev/null | grep -qF ":$port " || return 0
+        sleep 0.25
+    done
+    # shellcheck disable=SC2086
+    kill -9 $pids 2>/dev/null || true
+    sleep 0.5
+}
+
+# Adopt a *healthy* backend that is already running instead of starting a
 # second one on another port. Two backends with different DSNs (one stale,
 # pointing at a dead database) is how the UI ends up proxying to a backend
 # that answers 500s or drops the connection.
 ADOPTED_BACKEND=0
+BACKEND_PORT=""
 for _candidate in 8000 8001 8002 8003; do
-    if ss -tln 2>/dev/null | grep -qF ":${_candidate} " &&
-        curl -fsS --max-time 3 "http://localhost:${_candidate}/api/v1/health/live" >/dev/null 2>&1; then
+    if ! ss -tln 2>/dev/null | grep -qF ":${_candidate} "; then
+        continue
+    fi
+    if ! backend_live "$_candidate"; then
+        continue  # not a Cortex backend — leave it alone
+    fi
+    if backend_ready "$_candidate"; then
         BACKEND_PORT="$_candidate"
         ADOPTED_BACKEND=1
         break
     fi
+    # A Cortex backend that cannot reach its database is useless: every
+    # request answers 500. Replace it instead of proxying the UI to it.
+    warn "Backend on :${_candidate} is running but not ready (database unreachable) — restarting it"
+    stop_port_listener "$_candidate"
 done
 
 if [ "$ADOPTED_BACKEND" -eq 1 ]; then
-    ok "Adopting the backend already running on :${BACKEND_PORT}"
+    ok "Adopting the healthy backend already running on :${BACKEND_PORT}"
 else
     BACKEND_PORT=$(find_port 8000)
 fi
@@ -655,8 +698,18 @@ for _candidate in 3000 3001 3002 3003; do
 done
 
 if [ "$ADOPTED_FRONTEND" -eq 1 ]; then
-    ok "Adopting the frontend already running on :${FRONTEND_PORT}"
-else
+    # An adopted frontend keeps the backend URL it was started with. Verify
+    # its proxy actually reaches the ready backend, otherwise restart it.
+    if curl -fsS --max-time 5 "http://localhost:${FRONTEND_PORT}/api/v1/health/ready" >/dev/null 2>&1; then
+        ok "Adopting the frontend already running on :${FRONTEND_PORT}"
+    else
+        warn "Frontend on :${FRONTEND_PORT} proxies to a dead backend — restarting it"
+        stop_port_listener "$FRONTEND_PORT"
+        ADOPTED_FRONTEND=0
+    fi
+fi
+
+if [ "$ADOPTED_FRONTEND" -eq 0 ]; then
     FRONTEND_PORT=$(find_port 3000)
 fi
 ok "Backend port: $BACKEND_PORT | Frontend port: $FRONTEND_PORT"
@@ -693,7 +746,10 @@ cleanup() {
     if docker ps --format '{{.Names}}' 2>/dev/null | grep -q '^cortex-redis$'; then
         docker stop cortex-redis >/dev/null 2>&1 || true
     fi
-    stop_postgres
+    # PostgreSQL is intentionally left running: .env points at it, and
+    # stopping it turns every later start into "database unreachable" →
+    # 500s across the whole app. The next start.sh reuses the same cluster.
+    echo -e "${GREEN}[✓] PostgreSQL still running on port ${CORTEX_PG_PORT}.${RESET}"
     rm -f "$LOCK_FILE" "$BOOTSTRAP_DIR/ports.env"
     echo -e "${GREEN}[✓] All services stopped. Goodbye!${RESET}"
     exit 0
@@ -703,14 +759,65 @@ trap cleanup SIGINT SIGTERM EXIT
 
 # Start backend
 if [ "$ADOPTED_BACKEND" -eq 0 ]; then
-    uv run uvicorn backend.app.main:app --host 0.0.0.0 --port "$BACKEND_PORT" &
+    uv run uvicorn backend.app.main:app --host 0.0.0.0 --port "$BACKEND_PORT" \
+        > >(tee "$BOOTSTRAP_DIR/backend.log") 2>&1 &
     BACKEND_PID=$!
+
+    # Do not announce success before the backend can actually serve traffic.
+    # A backend without a database answers every request with 500.
+    ok "Waiting for the backend to become ready..."
+    _backend_ready=0
+    for _i in $(seq 1 90); do
+        if backend_ready "$BACKEND_PORT"; then
+            _backend_ready=1
+            break
+        fi
+        if ! kill -0 "$BACKEND_PID" 2>/dev/null; then
+            break
+        fi
+        sleep 1
+    done
+    if [ "$_backend_ready" -ne 1 ]; then
+        fail "Backend never became ready on port ${BACKEND_PORT}."
+        fail "Last backend log lines:"
+        tail -30 "$BOOTSTRAP_DIR/backend.log" 2>/dev/null || true
+        exit 1
+    fi
+    ok "Backend ready on :${BACKEND_PORT}"
 fi
 
 # Start frontend
 if [ -d "frontend" ] && [ "$ADOPTED_FRONTEND" -eq 0 ]; then
     (cd frontend && PORT="$FRONTEND_PORT" npm run dev) &
     FRONTEND_PID=$!
+
+    ok "Waiting for the frontend to come up..."
+    _frontend_ready=0
+    for _i in $(seq 1 90); do
+        if curl -fsS --max-time 3 "http://localhost:${FRONTEND_PORT}/auth" >/dev/null 2>&1; then
+            _frontend_ready=1
+            break
+        fi
+        if ! kill -0 "$FRONTEND_PID" 2>/dev/null; then
+            break
+        fi
+        sleep 1
+    done
+    if [ "$_frontend_ready" -ne 1 ]; then
+        fail "Frontend never came up on port ${FRONTEND_PORT}."
+        exit 1
+    fi
+    ok "Frontend ready on :${FRONTEND_PORT}"
+fi
+
+# End-to-end connectivity check: the browser talks to the frontend, the
+# frontend proxies to the backend. Verify that path actually works.
+if curl -fsS --max-time 10 "http://localhost:${FRONTEND_PORT}/api/v1/health/ready" >/dev/null 2>&1; then
+    ok "Frontend → backend proxy verified."
+else
+    fail "Frontend cannot reach the backend through its proxy."
+    fail "Frontend: http://localhost:${FRONTEND_PORT}  Backend: http://localhost:${BACKEND_PORT}"
+    exit 1
 fi
 
 wait

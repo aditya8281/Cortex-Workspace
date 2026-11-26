@@ -1,7 +1,8 @@
 import { NextRequest } from "next/server";
 
-const BACKEND_URL =
-  process.env.CORTEX_BACKEND_URL || "http://localhost:8000";
+import { resolveBackendOrigin } from "@/shared/api/backendResolver";
+
+export const dynamic = "force-dynamic";
 
 /**
  * Proxies SSE stream from backend without Next.js rewrite buffering.
@@ -12,13 +13,16 @@ const BACKEND_URL =
  *
  * Same-origin requests → cookies work → auth succeeds.
  * Server-side fetch → SameSite policy doesn't apply.
+ *
+ * The backend is resolved per request (not from a value baked in at server
+ * start) so a launcher that moved the backend port does not break streaming.
  */
 export async function GET(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
   const { id } = await params;
-  const backendUrl = `${BACKEND_URL}/api/v1/conversations/${id}/stream`;
+  const backendUrl = `${await resolveBackendOrigin()}/api/v1/conversations/${id}/stream`;
 
   // Forward auth cookie + CSRF token from the original request
   const headers: Record<string, string> = {};

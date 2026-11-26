@@ -59,6 +59,52 @@ export function getWsBaseUrl(): string {
   return "ws://localhost:8000";
 }
 
+/**
+ * Runtime backend URL for WebSocket connections.
+ *
+ * NEXT_PUBLIC_CORTEX_BACKEND_URL is inlined into the bundle at compile time.
+ * When the launcher moves the backend to another port, a frontend dev server
+ * that was already running keeps dialling the dead port — the UI then looks
+ * "not connected" even though the API proxy works. /api/runtime-config
+ * resolves the live backend on the server, per request.
+ */
+let runtimeConfigPromise: Promise<string | null> | null = null;
+const RUNTIME_CONFIG_TTL_MS = 30_000;
+let runtimeConfigAt = 0;
+
+async function fetchRuntimeBackendOrigin(): Promise<string | null> {
+  try {
+    const res = await fetch("/api/runtime-config", { cache: "no-store" });
+    if (!res.ok) return null;
+    const data = await res.json();
+    return typeof data?.backendOrigin === "string" ? data.backendOrigin : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function resolveWsBaseUrl(): Promise<string> {
+  const now = Date.now();
+  if (runtimeConfigPromise && now - runtimeConfigAt < RUNTIME_CONFIG_TTL_MS) {
+    const origin = await runtimeConfigPromise;
+    if (origin) return origin;
+  }
+  runtimeConfigAt = now;
+  runtimeConfigPromise = fetchRuntimeBackendOrigin();
+  const origin = await runtimeConfigPromise;
+  if (!origin) {
+    runtimeConfigPromise = null;
+    return getWsBaseUrl();
+  }
+  try {
+    const url = new URL(origin);
+    const protocol = url.protocol === "https:" ? "wss:" : "ws:";
+    return `${protocol}//${url.host}`;
+  } catch {
+    return getWsBaseUrl();
+  }
+}
+
 const RECONNECT_DELAYS = [1000, 2000, 4000, 8000, 16000, 30000];
 const HEARTBEAT_MS = 30000; // send a ping every 30s to keep connection alive
 
@@ -152,7 +198,7 @@ export function useWebSocket({
         return;
       }
 
-      const url = `${getWsBaseUrl()}${path}`;
+      const url = `${await resolveWsBaseUrl()}${path}`;
       const ws = new WebSocket(url, [token]);
       wsRef.current = ws;
 
