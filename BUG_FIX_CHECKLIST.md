@@ -144,7 +144,7 @@
 | P2-18 | 104 | `search_path` walks entire home by default | `tool_defs.py:298-350` | ✅ Done (default to current directory) |
 | P2-19 | 105 | `grep_files` reads all files without size/total limit | `tool_defs.py:354-411` | ✅ Done (file size + total size limits) |
 | P2-20 | 106 | `copy_file`/`move_file` follow symlinks | `tool_defs.py:612-669` | ✅ Done (symlinks=False, follow_symlinks=False) |
-| P2-21 | 107 | `dict` type schema missing `additionalProperties: false` | `schemas.py:62-66` | ⬜ TODO |
+| P2-21 | 107 | `dict` type schema missing `additionalProperties: false` | `schemas.py:62-66` | ✅ Done (proper dict[str, X] handling with value type schema) |
 
 ### Memory / Vault / Privacy (10)
 
@@ -207,7 +207,7 @@
 ```
 P0: ████████████████████████░░  24/37 (65%)
 P1: ███████████████████████████████████████████░  49/49 (100%)
-P2: ████████████░░░░░░░░░  20/44 (45%)
+P2: █████████████░░░░░░░░░  21/44 (48%)
 P3: ░░░░░░░░░░░░░░░░░░░░  0/3  (0%)
 ```
 

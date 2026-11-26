@@ -60,13 +60,24 @@ def _make_property(name: str, tp: Any, description: str = "") -> dict[str, Any]:
             "maxItems": 1000,
         }
 
-    # dict[str, X] - restrict additional properties
+    # dict[str, X] - restrict additional properties, allow value type specification
     if origin is dict:
-        return {
-            "type": "object",
-            "description": description,
-            "additionalProperties": False,
-        }
+        if args:
+            # dict[str, X] - allow additional properties with specified value type
+            value_type = args[0] if isinstance(args[0], type) else str
+            value_schema = _make_property("value", value_type, "Value type")
+            return {
+                "type": "object",
+                "description": description,
+                "additionalProperties": value_schema,
+            }
+        else:
+            # Bare dict - allow additional properties without restriction
+            return {
+                "type": "object",
+                "description": description,
+                "additionalProperties": True,
+            }
 
     # Plain type
     std_type = _get_std_type(tp)
