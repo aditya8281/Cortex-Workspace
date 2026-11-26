@@ -35,6 +35,12 @@ class LLMProvider(ABC):
         """List available models."""
         ...
 
+    @property
+    @abstractmethod
+    def provider_name(self) -> str:
+        """Return the provider name for logging and identification."""
+        ...
+
     async def context_window(self, model: str | None = None) -> int | None:
         """Return provider-reported context length for a model, when known."""
         return None

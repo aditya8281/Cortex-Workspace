@@ -102,6 +102,10 @@ class LLMManager:
         # Rate limiter per user
         self._rate_limiter = TokenBucketRateLimiter(RateLimitConfig())
 
+        # Periodic health check task
+        self._health_check_task: asyncio.Task | None = None
+        self._health_check_interval: float = 30.0  # seconds
+
     def configure(
         self,
         llama_model_path: str | None = None,
@@ -140,13 +144,61 @@ class LLMManager:
         if ollama_url:
             self._providers.append(OllamaProvider(base_url=ollama_url))
 
+        # Start periodic health check
+        self._start_health_check()
+
+    def _start_health_check(self) -> None:
+        """Start the periodic health check background task."""
+        if self._health_check_task is not None:
+            self._health_check_task.cancel()
+        self._health_check_task = asyncio.create_task(self._periodic_health_check())
+
+    async def _periodic_health_check(self) -> None:
+        """Periodically check all providers and update active if needed."""
+        while True:
+            try:
+                await asyncio.sleep(self._health_check_interval)
+                # Check all providers
+                for p in self._providers:
+                    try:
+                        available = await self._check_available(p)
+                        if available and self._active != p:
+                            # Provider recovered — consider switching if current is unhealthy
+                            if self._active is not None:
+                                active_available = await self._check_available(self._active)
+                                if not active_available:
+                                    self._active = p
+                                    logger.info(
+                                        "Switched active LLM provider to %s (previous unhealthy)",
+                                        p.provider_name,
+                                    )
+                            else:
+                                self._active = p
+                                logger.info("Set active LLM provider: %s", p.provider_name)
+                    except Exception as e:
+                        logger.debug("Health check failed for provider %s: %s", p, e)
+            except asyncio.CancelledError:
+                break
+            except Exception as e:
+                logger.warning("Periodic health check failed: %s", e)
+
+    async def stop_health_check(self) -> None:
+        """Stop the periodic health check task."""
+        if self._health_check_task is not None:
+            self._health_check_task.cancel()
+            try:
+                await self._health_check_task
+            except asyncio.CancelledError:
+                pass
+            self._health_check_task = None
+
     async def _get_active(self) -> LLMProvider:
         if self._active and await self._check_available(self._active):
             return self._active
         for p in self._providers:
             if await self._check_available(p):
                 self._active = p
-                logger.info("Active LLM provider: %s", p.provider_name())  # type: ignore[attr-defined]
+                logger.info("Active LLM provider: %s", p.provider_name)  # type: ignore[attr-defined]
                 return p
         raise RuntimeError("No LLM provider available. Install llama-cpp-python or start Ollama.")
 
@@ -736,12 +788,12 @@ class LLMManager:
         for p in self._providers:
             try:
                 available = await self._check_available(p)
-                status[p.provider_name()] = {  # type: ignore[attr-defined]
+                status[p.provider_name] = {  # type: ignore[attr-defined]
                     "available": available,
                     "is_active": p is self._active,
                 }
             except Exception as e:
-                status[p.provider_name()] = {  # type: ignore[attr-defined]
+                status[p.provider_name] = {  # type: ignore[attr-defined]
                     "available": False,
                     "is_active": False,
                     "error": str(e),
@@ -754,7 +806,7 @@ class LLMManager:
             "total_errors": self._total_errors,
             "total_prompt_tokens": self._total_prompt_tokens,
             "total_completion_tokens": self._total_completion_tokens,
-            "active_provider": self._active.provider_name() if self._active else None,  # type: ignore[attr-defined]
+            "active_provider": self._active.provider_name if self._active else None,  # type: ignore[attr-defined]
         }
 
 

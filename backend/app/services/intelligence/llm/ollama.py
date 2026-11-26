@@ -63,6 +63,7 @@ class OllamaProvider(LLMProvider):
         self._thinking_support[model] = supported
         return supported
 
+    @property
     def provider_name(self) -> str:
         return "ollama"
 
@@ -92,36 +93,52 @@ class OllamaProvider(LLMProvider):
             return False
         return model_thinks
 
+    def _build_chat_payload(
+        self,
+        model: str,
+        messages: list,
+        think: bool,
+        stream: bool,
+        config: Any | None = None,
+        max_tokens: int = 2048,
+        temperature: float = 0.7,
+    ) -> dict:
+        """Build the common request payload for Ollama chat endpoints."""
+        return {
+            "model": model,
+            "messages": [{"role": m["role"], "content": m["content"]} for m in messages],
+            "stream": stream,
+            "think": think,
+            "options": {
+                "num_ctx": _request_context_length(),
+                "num_predict": max_tokens,
+                "temperature": (config or {}).get("temperature", 0.7),
+                "top_p": 0.9,
+                "repeat_penalty": 1.3,
+                "repeat_last_n": 256,
+                "top_k": 40,
+                "mirostat": 2,
+                "mirostat_tau": 5.0,
+                "mirostat_eta": 0.1,
+            },
+        }
+
     async def chat(self, messages: list[dict], tools: list[dict], config: Any) -> tuple[str, list[dict] | None]:
         """Standard chat — falls back to text-based TOOL_CALL for tool calls."""
-        model = await self._default_model()
-        formatted = [{"role": m["role"], "content": m["content"]} for m in messages]
-        think = self._thinking_requested(messages, await self._supports_thinking(model))
+        think = self._thinking_requested(messages, await self._supports_thinking(await self._default_model()))
 
         for attempt in range(3):
             try:
-                resp = await self._client.post(
-                    "/api/chat",
-                    json={
-                        "model": model,
-                        "messages": formatted,
-                        "stream": False,
-                        "think": think,
-                        "options": {
-                            "num_ctx": _request_context_length(),
-                            "num_predict": (config or {}).get("max_tokens", 2048),
-                            "temperature": (config or {}).get("temperature", 0.7),
-                            "top_p": 0.9,
-                            "repeat_penalty": 1.3,
-                            "repeat_last_n": 256,
-                            "top_k": 40,
-                            "mirostat": 2,
-                            "mirostat_tau": 5.0,
-                            "mirostat_eta": 0.1,
-                        },
-                    },
-                    timeout=120.0,
+                payload = self._build_chat_payload(
+                    model=await self._default_model(),
+                    messages=messages,
+                    think=think,
+                    stream=False,
+                    config=config,
+                    max_tokens=(config or {}).get("max_tokens", 2048),
+                    temperature=(config or {}).get("temperature", 0.7),
                 )
+                resp = await self._client.post("/api/chat", json=payload, timeout=120.0)
                 resp.raise_for_status()
                 data = resp.json()
                 content = data.get("message", {}).get("content", "")
@@ -152,28 +169,15 @@ class OllamaProvider(LLMProvider):
 
         for attempt in range(3):
             try:
-                resp = await self._client.post(
-                    "/api/chat",
-                    json={
-                        "model": resolved_model,
-                        "messages": formatted,
-                        "stream": False,
-                        "think": think,
-                        "options": {
-                            "num_ctx": _request_context_length(),
-                            "num_predict": max_tokens,
-                            "temperature": temperature,
-                            "top_p": 0.9,
-                            "repeat_penalty": 1.3,
-                            "repeat_last_n": 256,
-                            "top_k": 40,
-                            "mirostat": 2,
-                            "mirostat_tau": 5.0,
-                            "mirostat_eta": 0.1,
-                        },
-                    },
-                    timeout=120.0,
+                payload = self._build_chat_payload(
+                    model=resolved_model,
+                    messages=formatted,
+                    think=think,
+                    stream=False,
+                    max_tokens=max_tokens,
+                    temperature=temperature,
                 )
+                resp = await self._client.post("/api/chat", json=payload, timeout=120.0)
                 resp.raise_for_status()
                 data = resp.json()
                 content = data.get("message", {}).get("content", "")
@@ -201,30 +205,19 @@ class OllamaProvider(LLMProvider):
             model = config["model"]
         formatted = [{"role": m["role"], "content": m["content"]} for m in messages]
         think = self._thinking_requested(messages, await self._supports_thinking(model))
+
+        payload = self._build_chat_payload(
+            model=model,
+            messages=formatted,
+            think=think,
+            stream=True,
+            config=config,
+            max_tokens=(config or {}).get("max_tokens", 2048),
+            temperature=(config or {}).get("temperature", 0.7),
+        )
         # Use try/finally to ensure response is always closed, even on mid-stream exceptions
         # The async with handles cleanup, but this is an extra safety net
-        async with self._client.stream(
-            "POST",
-            "/api/chat",
-            json={
-                "model": model,
-                "messages": formatted,
-                "stream": True,
-                "think": think,
-                "options": {
-                    "num_ctx": _request_context_length(),
-                    "num_predict": (config or {}).get("max_tokens", 2048),
-                    "temperature": (config or {}).get("temperature", 0.7),
-                    "top_p": 0.9,
-                    "repeat_penalty": 1.3,
-                    "repeat_last_n": 256,
-                    "top_k": 40,
-                    "mirostat": 2,
-                    "mirostat_tau": 5.0,
-                    "mirostat_eta": 0.1,
-                },
-            },
-        ) as resp:
+        async with self._client.stream("POST", "/api/chat", json=payload) as resp:
             resp.raise_for_status()
             # State: 0=normal, 1=in-tag-think-block, 2=post-tag-think
             tag_state = 0

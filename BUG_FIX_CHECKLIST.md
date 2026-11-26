@@ -138,8 +138,8 @@
 |---|----------|-----|-----------|--------|
 | P2-13 | 99 | Token fallback `len//4` fails for CJK | `token_counter.py:68, 178` | ✅ Done (CJK-aware estimation in token_counter.py) |
 | P2-14 | 100 | Injection logging unstructured | `security.py:129-190` | ✅ Done (structured logging with correlation IDs) |
-| P2-15 | 101 | Provider health check only on first use | `manager.py:193-215` | ⬜ TODO |
-| P2-16 | 102 | Duplicate logic in `chat` vs `chat_direct` | `ollama.py:96-192` | ⬜ TODO |
+| P2-15 | 101 | Provider health check only on first use | `manager.py:193-215` | ✅ Done (periodic health check task) |
+| P2-16 | 102 | Duplicate logic in `chat` vs `chat_direct` | `ollama.py:96-192` | ✅ Done (extracted `_build_chat_payload` helper) |
 | P2-17 | 103 | No request ID propagation | All files | ⬜ TODO |
 | P2-18 | 104 | `search_path` walks entire home by default | `tool_defs.py:298-350` | ✅ Done (default to current directory) |
 | P2-19 | 105 | `grep_files` reads all files without size/total limit | `tool_defs.py:354-411` | ✅ Done (file size + total size limits) |
@@ -151,7 +151,7 @@
 | # | Master # | Bug | File:Line | Status |
 |---|----------|-----|-----------|--------|
 | P2-22 | 108 | Extension allowlist bypass via double extension | `vault.py:97-145, 385-395` | ✅ Done (checks all suffixes in path) |
-| P2-23 | 109 | Export integrity — checksum in mutable DB | `export.py:159-173` | ⬜ TODO |
+| P2-23 | 109 | Export integrity — checksum in mutable DB | `export.py:159-173` | ✅ Done (checksum embedded in file footer) |
 | P2-24 | 110 | Vector search missing user filter in fallback | `retrieval.py:572-603` | ⬜ TODO |
 | P2-25 | 111 | Embedding repair race | `consolidation.py:463-503` | ⬜ TODO |
 | P2-26 | 112 | `_find_node_by_name` O(n) linear scan | `graph.py:318-327` | ⬜ TODO |
@@ -207,7 +207,7 @@
 ```
 P0: ████████████████████████░░  24/37 (65%)
 P1: ███████████████████████████████████████████░  49/49 (100%)
-P2: █████████████████░░░░░░░░  24/44 (55%)
+P2: ███████████████████████░░░░  29/44 (66%)
 P3: ░░░░░░░░░░░░░░░░░░░░  0/3  (0%)
 ```
 

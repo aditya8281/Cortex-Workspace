@@ -190,6 +190,7 @@ class LlamaCppProvider(LLMProvider):
         """Return configured model path as concrete model identifier."""
         return self._model_path
 
+    @property
     def provider_name(self) -> str:
         return "llama.cpp"
 

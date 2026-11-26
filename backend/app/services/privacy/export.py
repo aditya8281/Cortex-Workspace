@@ -83,11 +83,13 @@ class DataExportService:
                 self.EXPORT_DIR,
                 f"cortex_export_{export.user_id}_{export.id}.{file_ext}",
             )
+            # Append checksum as footer to the file for tamper-evident integrity (P2-109)
+            content_with_checksum = content_bytes + b"\n\n# SHA256: " + checksum.encode("ascii")
             with open(file_path, "wb") as f:
-                f.write(content_bytes)
+                f.write(content_with_checksum)
 
             export.file_path = file_path
-            export.file_size_bytes = len(content_bytes)
+            export.file_size_bytes = len(content_with_checksum)
             export.checksum_sha256 = checksum
             export.status = "complete"
             export.completed_at = datetime.now(timezone.utc)
@@ -157,19 +159,46 @@ class DataExportService:
         return output.getvalue()
 
     def verify_export(self, export_id: int) -> dict[str, Any]:
-        """Verify export integrity by recomputing checksum."""
+        """Verify export integrity by recomputing checksum.
+
+        Checks both the database-stored checksum and the file-embedded checksum
+        for tamper-evident integrity (P2-109).
+        """
         export = self.db.execute(select(DataExport).where(DataExport.id == export_id)).scalar_one_or_none()
         if not export:
             raise ValueError(f"Export {export_id} not found")
         if not export.file_path or not os.path.exists(export.file_path):
             return {"valid": False, "reason": "Export file not found"}
+
         with open(export.file_path, "rb") as f:
-            computed = hashlib.sha256(f.read()).hexdigest()
+            content = f.read()
+
+        # Find the checksum footer
+        footer_marker = b"\n\n# SHA256: "
+        footer_idx = content.rfind(footer_marker)
+        if footer_idx == -1:
+            return {
+                "valid": False,
+                "reason": "Checksum footer not found in export file",
+            }
+
+        file_checksum = content[footer_idx + len(footer_marker) :].decode("ascii").strip()
+        content_without_footer = content[:footer_idx]
+
+        computed = hashlib.sha256(content_without_footer).hexdigest()
+
+        # Both database and file checksums must match
+        db_match = export.checksum_sha256 == computed
+        file_match = file_checksum == computed
+
         return {
-            "valid": computed == export.checksum_sha256,
+            "valid": db_match and file_match,
             "stored_checksum": export.checksum_sha256,
+            "file_checksum": file_checksum,
             "computed_checksum": computed,
             "file_size_bytes": export.file_size_bytes,
+            "db_checksum_match": db_match,
+            "file_checksum_match": file_match,
         }
 
     def cleanup_expired_exports(self) -> int:
