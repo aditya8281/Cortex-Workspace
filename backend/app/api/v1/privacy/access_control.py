@@ -67,15 +67,17 @@ def get_my_permissions(
 def assign_role(
     body: RoleCreate,
     target_user_id: int = Query(..., description="User ID to assign role to"),
-    current_user: User = Depends(get_current_user),  # noqa: ARG001
+    current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     """Assign a role to a user (admin operation)."""
     service = AccessControlService(db)
     try:
-        service.assign_role(target_user_id, body.name)
+        service.assign_role(target_user_id, body.name, current_user.id)
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
+    except HTTPException:
+        raise
     return {"user_id": target_user_id, "role": body.name, "assigned": True}
 
 
@@ -83,10 +85,13 @@ def assign_role(
 def remove_role(
     role_name: str = Query(..., description="Role name to remove"),
     target_user_id: int = Query(..., description="User ID to remove role from"),
-    current_user: User = Depends(get_current_user),  # noqa: ARG001
+    current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     """Remove a role from a user (admin operation)."""
     service = AccessControlService(db)
-    service.remove_role(target_user_id, role_name)
+    try:
+        service.remove_role(target_user_id, role_name, current_user.id)
+    except HTTPException:
+        raise
     return {"user_id": target_user_id, "role": role_name, "removed": True}

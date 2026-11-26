@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any
 
+from fastapi import HTTPException
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
@@ -23,6 +24,17 @@ class AccessControlService:
 
     def __init__(self, db: Session) -> None:
         self.db = db
+
+    def is_admin(self, user_id: int) -> bool:
+        """Check if a user has the admin role."""
+        from backend.app.models.interaction.user import User
+        user = self.db.query(User).filter(User.id == user_id, User.deleted_at.is_(None)).first()
+        return user is not None and user.role == "admin"
+
+    def _require_admin(self, user_id: int) -> None:
+        """Raise HTTPException if user is not admin."""
+        if not self.is_admin(user_id):
+            raise HTTPException(status_code=403, detail="Admin access required")
 
     # ── RBAC ─────────────────────────────────────────────
 
@@ -183,8 +195,9 @@ class AccessControlService:
 
     # ── Role Management ──────────────────────────────────
 
-    def assign_role(self, user_id: int, role_name: str) -> None:
-        """Assign a role to a user."""
+    def assign_role(self, user_id: int, role_name: str, acting_user_id: int) -> None:
+        """Assign a role to a user. Requires admin privileges."""
+        self._require_admin(acting_user_id)
         stmt = select(Role).where(Role.name == role_name)
         role = self.db.execute(stmt).scalar_one_or_none()
         if not role:
@@ -199,8 +212,9 @@ class AccessControlService:
             self.db.execute(user_roles.insert().values(user_id=user_id, role_id=role.id))
             self.db.commit()
 
-    def remove_role(self, user_id: int, role_name: str) -> None:
-        """Remove a role from a user."""
+    def remove_role(self, user_id: int, role_name: str, acting_user_id: int) -> None:
+        """Remove a role from a user. Requires admin privileges."""
+        self._require_admin(acting_user_id)
         stmt = select(Role).where(Role.name == role_name)
         role = self.db.execute(stmt).scalar_one_or_none()
         if not role:
