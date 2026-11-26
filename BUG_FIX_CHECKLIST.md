@@ -126,7 +126,7 @@
 | P2-5 | 91 | `path.walk()` Py3.12+ incompatibility | `incremental_indexer.py:96` | ✅ Done (uses os.walk) |
 | P2-6 | 92 | Tokenizer lazy load not thread-safe | `embedding_service.py:184-199` | ✅ Done (lock-protected) |
 | P2-7 | 93 | `_get_repo_id_for_file` cross-repo collision | `incremental_indexer.py:274` | ✅ Done (fixed earlier) |
-| P2-8 | 94 | Token estimation inaccurate for non-ASCII | `chunker.py:116-118` | ⬜ TODO |
+| P2-8 | 94 | Token estimation inaccurate for non-ASCII | `chunker.py:116-118` | ✅ Done (CJK-aware estimation in token_counter.py) |
 | P2-9 | 95 | SQL injection surface (low exploitability) | `fulltext.py` | ✅ Done (validated + param) |
 | P2-10 | 96 | `_count_files()` subprocess better than full read | `repo_scanner.py:243` | ⬜ TODO |
 | P2-11 | 97 | Binary file allowlist missing | `repository.py:76` | ⬜ TODO |
@@ -207,7 +207,7 @@
 ```
 P0: ████████████████████████░░  24/37 (65%)
 P1: ███████████████████████████████████████████░  49/49 (100%)
-P2: ████░░░░░░░░░░░░░░░░░░  8/44 (18%)
+P2: ██████░░░░░░░░░░░░░░  10/44 (23%)
 P3: ░░░░░░░░░░░░░░░░░░░░  0/3  (0%)
 ```
 

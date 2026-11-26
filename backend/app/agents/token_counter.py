@@ -58,6 +58,37 @@ def _get_encoder() -> Any | None:
     return _encoder
 
 
+def _estimate_chars_per_token(text: str) -> float:
+    """Estimate chars-per-token ratio for text.
+
+    CJK characters typically use 2-3 chars per token, while Latin scripts
+    use ~4 chars per token. This heuristically detects the script.
+    """
+    if not text:
+        return _CHARS_PER_TOKEN
+
+    # Count CJK characters (Unicode ranges for Chinese, Japanese, Korean)
+    cjk_count = sum(1 for ch in text if (
+        0x4E00 <= ord(ch) <= 0x9FFF or      # CJK Unified Ideographs
+        0x3400 <= ord(ch) <= 0x4DBF or      # CJK Extension A
+        0x20000 <= ord(ch) <= 0x2A6DF or    # CJK Extension B
+        0x3040 <= ord(ch) <= 0x309F or      # Hiragana
+        0x30A0 <= ord(ch) <= 0x30FF or      # Katakana
+        0xAC00 <= ord(ch) <= 0xD7AF or      # Hangul Syllables
+        0x1100 <= ord(ch) <= 0x11FF         # Hangul Jamo
+    ))
+
+    total_chars = len(text)
+    if total_chars == 0:
+        return _CHARS_PER_TOKEN
+
+    cjk_ratio = cjk_count / total_chars
+    # If >30% CJK, use 2.5 chars/token; otherwise use 4 chars/token
+    if cjk_ratio > 0.3:
+        return 2.5
+    return _CHARS_PER_TOKEN
+
+
 def count_tokens(text: str) -> int:
     """Count tokens in *text* using tiktoken, falling back to character estimation."""
     if not text:
@@ -65,7 +96,9 @@ def count_tokens(text: str) -> int:
     enc = _get_encoder()
     if enc is not None:
         return len(enc.encode(text))
-    return max(1, len(text) // int(_CHARS_PER_TOKEN))
+    # Improved fallback: detect CJK and adjust estimation
+    ratio = _estimate_chars_per_token(text)
+    return max(1, int(len(text) / ratio))
 
 
 def count_message_tokens(
@@ -87,7 +120,10 @@ def count_message_tokens(
         return total
     total_chars = sum(len(m.get("content", "")) for m in messages)
     total_chars += len(messages) * _FORMATTING_OVERHEAD
-    return int(total_chars / approx_chars_per_token)
+    # Use improved estimation based on text content
+    all_text = " ".join(m.get("content", "") for m in messages)
+    ratio = _estimate_chars_per_token(all_text)
+    return max(1, int(total_chars / ratio))
 
 
 # ---------------------------------------------------------------------------
@@ -175,7 +211,8 @@ class TokenCounter:
                 return len(self._tokenizer.encode(text))
             except Exception:
                 pass
-        return max(1, len(text) // APPROX_CHARS_PER_TOKEN)
+        # Use improved estimation for non-ASCII text
+        return max(1, int(len(text) / _estimate_chars_per_token(text)))
 
     async def count_request(
         self,
