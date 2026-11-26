@@ -150,23 +150,28 @@ class HybridRetrievalV2:
         # Authenticated code retrieval must target owned repositories only.
         # ``None`` preserves the legacy unscoped behavior for callers without a user.
         types = content_types or ["code", "documents"]
-        searches: list[tuple[str, dict[str, Any] | None]] = []
+        # Use tuple[str, dict[str, Any] | None, int | None] for proper scoping
+        searches: list[tuple[str, dict[str, Any] | None, int | None]] = []
         if "code" in types:
             code_repo_ids = repo_scope if repo_scope is not None else [None]
             searches.extend(
-                (CODE_COLLECTION, {"repo_id": repo_id} if repo_id is not None else None) for repo_id in code_repo_ids
+                (CODE_COLLECTION, {"repo_id": repo_id} if repo_id is not None else None, user_id) for repo_id in code_repo_ids
             )
         if "documents" in types:
             # Documents live in their own collection and are scoped by owner.
-            searches.append((DOCS_COLLECTION, {"user_id": user_id} if user_id is not None else None))
+            searches.append((DOCS_COLLECTION, {"user_id": user_id} if user_id is not None else None, user_id))
 
-        for collection, filter_payload in searches:
+        for collection, filter_payload, search_user_id in searches:
             try:
+                # Ensure user_id is included in filter for proper scoping
+                fp = filter_payload or {}
+                if search_user_id is not None and "user_id" not in fp:
+                    fp = {**fp, "user_id": search_user_id}
                 hits = self._vector_db.search(
                     collection,
                     query_vector,
                     limit=limit,
-                    filter_payload=filter_payload,
+                    filter_payload=fp,
                     # Drop weak matches before they enter the candidate pool.
                     # Without a floor, every query returned the same handful of
                     # documents (RRF ranks 1/61, 1/62 …) and the agent cited
