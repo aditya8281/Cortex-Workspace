@@ -158,7 +158,7 @@
 | P2-27 | 113 | Global singleton not thread-safe | `document_indexer.py:465-472` | ✅ Done (no singleton, new instance per call) |
 | P2-28 | 114 | Role assignment missing admin check | `access_control.py:66-79` | ✅ Done (added _require_admin check) |
 | P2-29 | 115 | `HybridRetrievalV2` user scoping trust | `search.py:92` | ✅ Done (user_id passed to vector search for code collection) |
-| P2-30 | 116 | Metadata file not encrypted on first write | `vault.py:297-310` | ⬜ TODO |
+| P2-30 | 116 | Metadata file not encrypted on first write | `vault.py:297-310` | ✅ Done (save_vault_metadata now raises on failure) |
 | P2-31 | 117 | Heuristic fallback stores unvalidated content | `extraction.py:614-912` | ⬜ TODO |
 
 ### Awareness / File Watcher / Sync (14)
@@ -207,7 +207,7 @@
 ```
 P0: ████████████████████████░░  24/37 (65%)
 P1: ███████████████████████████████████████████░  49/49 (100%)
-P2: ████████████████████████████████░  42/44 (95%)
+P2: ████████████████████████████████████░  43/44 (98%)
 P3: ░░░░░░░░░░░░░░░░░░░░  0/3  (0%)
 ```
 

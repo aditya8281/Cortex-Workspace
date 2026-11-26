@@ -400,19 +400,25 @@ def get_vault_metadata(user_id: int, vault_dir: Path) -> dict:
 
 
 def save_vault_metadata(user_id: int, vault_dir: Path, metadata: dict) -> None:
-    """Encrypt and save vault metadata."""
-    metadata_file = vault_dir / ".metadata.bin"
-    try:
-        password = _get_cached_password(user_id)
-        if not password:
-            return
-        import json
+    """Encrypt and save vault metadata.
 
-        data_bytes = json.dumps(metadata).encode()
-        encrypted_bytes = encrypt_bytes(data_bytes, password)
+    Raises:
+        RuntimeError: If metadata cannot be saved (encryption failed, password not available, I/O error).
+    """
+    metadata_file = vault_dir / ".metadata.bin"
+    password = _get_cached_password(user_id)
+    if not password:
+        raise RuntimeError("Vault password not available - vault may be locked")
+
+    import json
+    data_bytes = json.dumps(metadata).encode()
+    encrypted_bytes = encrypt_bytes(data_bytes, password)
+
+    try:
         metadata_file.write_bytes(encrypted_bytes)
     except Exception as e:
         logger.error("Error saving vault metadata for user %d: %s", user_id, e)
+        raise RuntimeError(f"Failed to save vault metadata: {e}") from e
 
 
 def update_vault_metadata(
