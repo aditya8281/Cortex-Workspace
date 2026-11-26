@@ -476,11 +476,10 @@ class DocumentIndexer:
                 logger.warning("Failed to upsert vectors: %s", e)
 
 
-_document_indexer: DocumentIndexer | None = None
-
-
 def get_document_indexer(db: Session) -> DocumentIndexer:
-    global _document_indexer
-    if _document_indexer is None:
-        _document_indexer = DocumentIndexer(db)
-    return _document_indexer
+    """Create a new DocumentIndexer instance with the given session.
+
+    Does not cache instances to avoid thread-safety issues with stale sessions.
+    Each call creates a fresh instance bound to the provided session.
+    """
+    return DocumentIndexer(db)

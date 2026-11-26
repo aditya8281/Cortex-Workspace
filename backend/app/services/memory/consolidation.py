@@ -491,12 +491,19 @@ class MemoryConsolidator:
         return total_resolved
 
     def _repair_missing_embeddings(self, user_id: int) -> int:
-        """Backfill vectors for active rows that lost their embedding_id."""
+        """Backfill vectors for active rows that lost their embedding_id.
+
+        Uses SELECT ... FOR UPDATE SKIP LOCKED to avoid race conditions where
+        multiple consolidation processes repair the same memory (P2-111).
+        """
         if self._vector_db is None or self._embedding_service is None:
             return 0
 
+        # Use FOR UPDATE SKIP LOCKED to claim memories for repair without blocking
+        # other consolidations. Each memory is claimed by one process only.
         memories = (
             self._db.query(LongTermMemory)
+            .with_for_update(skip_locked=True)
             .filter(
                 LongTermMemory.user_id == user_id,
                 LongTermMemory.is_active.is_(True),

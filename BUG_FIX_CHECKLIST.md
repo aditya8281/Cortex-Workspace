@@ -152,10 +152,10 @@
 |---|----------|-----|-----------|--------|
 | P2-22 | 108 | Extension allowlist bypass via double extension | `vault.py:97-145, 385-395` | ✅ Done (checks all suffixes in path) |
 | P2-23 | 109 | Export integrity — checksum in mutable DB | `export.py:159-173` | ✅ Done (checksum embedded in file footer) |
-| P2-24 | 110 | Vector search missing user filter in fallback | `retrieval.py:572-603` | ⬜ TODO |
-| P2-25 | 111 | Embedding repair race | `consolidation.py:463-503` | ⬜ TODO |
+| P2-24 | 110 | Vector search missing user filter in fallback | `retrieval.py:572-603` | ✅ Done (user_id filter in vector search + payload check) |
+| P2-25 | 111 | Embedding repair race | `consolidation.py:463-503` | ✅ Done (SELECT FOR UPDATE SKIP LOCKED) |
 | P2-26 | 112 | `_find_node_by_name` O(n) linear scan | `graph.py:318-327` | ✅ Done (O(1) index lookup with name_index) |
-| P2-27 | 113 | Global singleton not thread-safe | `document_indexer.py:465-472` | ⬜ TODO |
+| P2-27 | 113 | Global singleton not thread-safe | `document_indexer.py:465-472` | ✅ Done (no singleton, new instance per call) |
 | P2-28 | 114 | Role assignment missing admin check | `access_control.py:66-79` | ⬜ TODO |
 | P2-29 | 115 | `HybridRetrievalV2` user scoping trust | `search.py:92` | ⬜ TODO |
 | P2-30 | 116 | Metadata file not encrypted on first write | `vault.py:297-310` | ⬜ TODO |
@@ -207,7 +207,7 @@
 ```
 P0: ████████████████████████░░  24/37 (65%)
 P1: ███████████████████████████████████████████░  49/49 (100%)
-P2: █████████████████████████░░░  30/44 (68%)
+P2: ██████████████████████████░░  34/44 (77%)
 P3: ░░░░░░░░░░░░░░░░░░░░  0/3  (0%)
 ```
 
