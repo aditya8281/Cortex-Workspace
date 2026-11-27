@@ -5,6 +5,11 @@ from __future__ import annotations
 import logging
 import os
 
+try:
+    import psutil
+except ImportError:
+    psutil = None  # type: ignore[assignment]
+
 from sqlalchemy.orm import Session
 
 from backend.app.models.awareness.system_snapshot import SystemSnapshot
@@ -20,7 +25,8 @@ class SystemMonitorService:
 
     def take_snapshot(self, user_id: int | None = None) -> SystemSnapshot:
         """Capture current system metrics and store."""
-        import psutil
+        if psutil is None:
+            raise RuntimeError("psutil is not installed - cannot capture system metrics")
 
         mem = psutil.virtual_memory()
         disk = psutil.disk_usage("/")

@@ -191,7 +191,7 @@ class TestExecutorAgentUsesProtocol:
             )
             mock_assembler_class.return_value = mock_assembler
 
-            with patch("backend.app.agents.executor.llm_manager") as mock_llm:
+            with patch("backend.app.services.intelligence.llm.manager.llm_manager") as mock_llm:
                 mock_llm.resolve_model_id = AsyncMock(return_value="test-model")
                 mock_llm.resolve_context_window = AsyncMock(return_value=8192)
                 mock_llm.chat = AsyncMock(return_value=MagicMock(content="result"))
@@ -232,7 +232,7 @@ class TestExecutorAgentUsesProtocol:
             )
             mock_assembler_class.return_value = mock_assembler
 
-            with patch("backend.app.agents.executor.llm_manager") as mock_llm:
+            with patch("backend.app.services.intelligence.llm.manager.llm_manager") as mock_llm:
                 mock_llm.resolve_model_id = AsyncMock(return_value="test-model")
                 mock_llm.resolve_context_window = AsyncMock(return_value=8192)
                 mock_llm.chat = AsyncMock(return_value=MagicMock(content="result"))

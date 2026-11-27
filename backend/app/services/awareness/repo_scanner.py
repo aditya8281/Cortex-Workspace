@@ -350,5 +350,6 @@ class RepositoryScannerService:
             branch = branch_result.stdout.strip() or None
             commit = commit_result.stdout.strip() or None
             return branch, commit
-        except (subprocess.TimeoutExpired, FileNotFoundError, OSError):
+        except (subprocess.TimeoutExpired, FileNotFoundError, OSError, subprocess.SubprocessError, ValueError):
+            # Broad exception handling for any subprocess or git failures
             return None, None

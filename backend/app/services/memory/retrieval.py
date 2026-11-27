@@ -54,6 +54,11 @@ def memory_point_id(memory_id: int) -> UUID:
     return uuid5(UUID("8b6f3f4a-0f2d-4f5e-9d8c-1a2b3c4d5e6f"), str(memory_id))
 
 
+def conversation_point_id(conversation_id: int) -> UUID:
+    """Return deterministic UUIDv5 point ID for a conversation."""
+    return uuid5(UUID("a1b2c3d4-e5f6-7890-abcd-ef1234567890"), str(conversation_id))
+
+
 @dataclass(frozen=True)
 class ScoredConversation:
     """One earlier-conversation summary with cross-chat relevance score."""

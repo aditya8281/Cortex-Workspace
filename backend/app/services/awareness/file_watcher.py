@@ -15,6 +15,7 @@ from watchdog.observers import Observer as _Observer
 from watchdog.observers.api import ObservedWatch
 
 from backend.app.services.intelligence.chunker import SKIP_DIRS
+from backend.app.services.memory.incremental_indexer import TRACKED_EXTENSIONS
 
 if TYPE_CHECKING:
     from watchdog.observers import Observer
@@ -48,14 +49,29 @@ class _ChangeHandler(FileSystemEventHandler):
         self._lock = threading.Lock()
 
     def _should_ignore(self, path: str) -> bool:
-        parts = Path(path).parts
-        return any(d in SKIP_DIRS for d in parts)
+        """Check if path should be ignored (exact directory name match).
+
+        Only ignores if a parent directory name exactly matches a SKIP_DIR.
+        Does not match partial names (e.g., "node_modules" won't match "node_modules_extra").
+        """
+        path_obj = Path(path)
+        # Check each parent directory name for exact match against SKIP_DIRS
+        for parent in path_obj.parents:
+            if parent.name in SKIP_DIRS:
+                return True
+        # Also check the file/directory name itself
+        return path_obj.name in SKIP_DIRS
 
     def _schedule(self, change: FileChange) -> None:
         if self._should_ignore(change.path):
             return
 
-        if self._debounce <= 0:
+        # Check if this is a code file (tracked extension) - bypass debounce for code files
+        path_obj = Path(change.path)
+        is_code_file = path_obj.suffix in TRACKED_EXTENSIONS
+        debounce = 0.0 if is_code_file else self._debounce
+
+        if debounce <= 0:
             self._deliver(change)
             return
 
@@ -64,7 +80,7 @@ class _ChangeHandler(FileSystemEventHandler):
             existing = self._timers.pop(change.path, None)
             if existing is not None:
                 existing.cancel()
-            timer = threading.Timer(self._debounce, self._flush, args=(change.path,))
+            timer = threading.Timer(debounce, self._flush, args=(change.path,))
             timer.daemon = True
             self._timers[change.path] = timer
             timer.start()
@@ -252,6 +268,17 @@ _file_watcher_v2_lock = threading.Lock()
 
 
 def get_file_watcher_v2() -> FileWatcherV2:
+    """Get or create the global FileWatcherV2 instance.
+
+    Thread-safe: Uses double-checked locking pattern with threading.Lock.
+    Safe for concurrent synchronous calls from multiple threads.
+
+    Async-safety note: This function is synchronous and uses threading.Lock,
+    which is NOT compatible with asyncio event loops. If called from multiple
+    async tasks concurrently, it may block the event loop. For async contexts,
+    consider initializing the watcher at startup (e.g., in lifespan) rather
+    than lazily on first use.
+    """
     global _file_watcher_v2
     if _file_watcher_v2 is None:
         with _file_watcher_v2_lock:

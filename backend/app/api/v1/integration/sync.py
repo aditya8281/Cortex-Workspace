@@ -2,6 +2,9 @@ from __future__ import annotations
 
 import logging
 import os
+import threading
+import time
+import uuid
 from pathlib import Path
 from typing import Any
 
@@ -19,6 +22,51 @@ from backend.app.services.awareness.file_watcher import get_file_watcher_v2
 from backend.app.tasks.worker import enqueue_task
 
 router = APIRouter()
+
+# Simple in-memory job tracker for sync operations
+_sync_jobs: dict[str, dict[str, Any]] = {}
+_sync_jobs_lock = threading.Lock()
+
+
+def _create_sync_job(repo_path: str, job_type: str, user_id: int) -> str:
+    """Create a new sync job and return its ID."""
+    job_id = str(uuid.uuid4())[:8]
+    job = {
+        "job_id": job_id,
+        "repo_path": repo_path,
+        "job_type": job_type,
+        "status": "pending",
+        "progress": 0,
+        "total": None,
+        "result": None,
+        "error": None,
+        "created_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
+        "updated_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
+        "user_id": user_id,
+    }
+    with _sync_jobs_lock:
+        _sync_jobs[job_id] = job
+    return job_id
+
+
+def _update_sync_job(job_id: str, **updates) -> None:
+    """Update a sync job."""
+    with _sync_jobs_lock:
+        if job_id in _sync_jobs:
+            _sync_jobs[job_id].update(updates)
+            _sync_jobs[job_id]["updated_at"] = time.strftime("%Y-%m-%dT%H:%M:%S")
+
+
+def _get_sync_job(job_id: str) -> dict[str, Any] | None:
+    """Get a sync job by ID."""
+    with _sync_jobs_lock:
+        return _sync_jobs.get(job_id)
+
+
+def _list_sync_jobs(user_id: int) -> list[dict[str, Any]]:
+    """List all sync jobs for a user."""
+    with _sync_jobs_lock:
+        return [job for job in _sync_jobs.values() if job["user_id"] == user_id]
 
 
 def _ensure_watcher_callback() -> None:
@@ -268,6 +316,7 @@ class SyncStartResponse(BaseModel):
     repo_path: str
     embedding_model: str
     initial_scan_job_id: str | None
+    sync_job_id: str | None = None
 
 
 class SyncJobResponse(BaseModel):
@@ -379,10 +428,15 @@ async def start_sync(
         db.rollback()
         raise
 
+    # Create sync job for tracking
+    sync_job_id = _create_sync_job(repo_path, "initial_scan", current_user.id)
+    _update_sync_job(sync_job_id, status="running", progress=0)
+
     try:
         job_id = await enqueue_task("scan_repo_task", repo_path, current_user.id)
     except Exception as e:
         logger.error("Failed to enqueue scan task for %s: %s", repo_path, e)
+        _update_sync_job(sync_job_id, status="failed", error=str(e))
         state = (
             db.query(SyncState)
             .filter(
@@ -396,11 +450,14 @@ async def start_sync(
             db.commit()
         raise HTTPException(status_code=500, detail="Failed to start scan task")
 
+    _update_sync_job(sync_job_id, status="completed", progress=100, result={"task_id": job_id})
+
     return SyncStartResponse(
         status="started",
         repo_path=repo_path,
         embedding_model=embedding_model,
         initial_scan_job_id=job_id,
+        sync_job_id=sync_job_id,
     )
 
 
@@ -500,7 +557,8 @@ async def get_sync_status(
 async def get_sync_jobs(
     current_user: User = Depends(get_current_user),
 ):
-    return []
+    jobs = _list_sync_jobs(current_user.id)
+    return [SyncJobResponse(**job) for job in jobs]
 
 
 @router.get("/sync/jobs/{job_id}", response_model=SyncJobResponse)
@@ -508,4 +566,7 @@ async def get_sync_job(
     job_id: str,
     current_user: User = Depends(get_current_user),
 ):
-    raise HTTPException(status_code=404, detail="Job not found")
+    job = _get_sync_job(job_id)
+    if job is None or job["user_id"] != current_user.id:
+        raise HTTPException(status_code=404, detail="Job not found")
+    return SyncJobResponse(**job)

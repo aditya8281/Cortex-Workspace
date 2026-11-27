@@ -278,6 +278,37 @@ class IncrementalIndexer:
                 h.update(chunk)
         return h.hexdigest()
 
+    def index_file(self, file_path: str, repo_id: int, user_id: int | None = None) -> bool:
+        """Index a single code file.
+
+        Args:
+            file_path: Absolute or relative path to the file.
+            repo_id: ID of the repository this file belongs to.
+            user_id: Optional user ID for ownership.
+
+        Returns:
+            True if file was indexed, False if skipped or error.
+        """
+        path = Path(file_path)
+        if not path.is_file():
+            return False
+
+        # Compute relative path from repo root
+        repo = self.db.query(RepoIndex).filter(RepoIndex.id == repo_id).first()
+        if not repo:
+            logger.warning("Repo %d not found for file %s", repo_id, file_path)
+            return False
+
+        try:
+            rel_path = str(path.relative_to(repo.repo_path))
+        except ValueError:
+            # File not under repo root, use absolute path
+            rel_path = str(path)
+
+        lang = detect_language(str(path))
+        chunks = self._index_file(path, rel_path, lang)
+        return len(chunks) > 0
+
     def _index_file(self, file_path: Path, rel_path: str, lang: str | None) -> list[Chunk]:
         """Index a single file: chunk, embed, store in vector DB."""
         # Check file size to prevent OOM - skip files larger than 10MB

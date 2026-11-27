@@ -5,29 +5,31 @@ from __future__ import annotations
 import json
 import os
 from datetime import datetime
+from pathlib import Path
 
 from sqlalchemy.orm import Session
 
 from backend.app.models.awareness.project_detector import ProjectIndex
 
-# Project type detection by config file
-PROJECT_TYPE_INDICATORS: dict[str, str] = {
-    "package.json": "node",
-    "requirements.txt": "python",
-    "pyproject.toml": "python",
-    "setup.py": "python",
-    "Cargo.toml": "rust",
-    "go.mod": "go",
-    "Gemfile": "ruby",
-    "pom.xml": "java",
-    "build.gradle": "java",
-    "build.gradle.kts": "java",
-    "CMakeLists.txt": "cpp",
-    "composer.json": "php",
-    "pubspec.yaml": "dart",
-    "Package.swift": "swift",
-    "build.sbt": "scala",
-}
+# Project type detection by config file with priority (higher = more specific/preferred)
+# When multiple indicators match, the one with highest priority wins
+PROJECT_TYPE_INDICATORS: list[tuple[str, str, int]] = [
+    ("pyproject.toml", "python", 100),   # Modern Python, highest priority
+    ("package.json", "node", 90),         # Node.js
+    ("Cargo.toml", "rust", 80),           # Rust
+    ("go.mod", "go", 80),                 # Go
+    ("pom.xml", "java", 80),              # Java (Maven)
+    ("build.gradle", "java", 75),         # Java (Gradle)
+    ("build.gradle.kts", "java", 75),     # Java (Gradle Kotlin)
+    ("setup.py", "python", 70),           # Legacy Python
+    ("requirements.txt", "python", 60),   # Python deps only
+    ("Gemfile", "ruby", 70),              # Ruby
+    ("composer.json", "php", 70),         # PHP
+    ("pubspec.yaml", "dart", 70),         # Dart/Flutter
+    ("Package.swift", "swift", 70),       # Swift
+    ("build.sbt", "scala", 70),           # Scala
+    ("CMakeLists.txt", "cpp", 70),        # C++
+]
 
 # Framework detection by file indicators
 FRAMEWORK_INDICATORS: dict[str, list[str]] = {
@@ -95,6 +97,13 @@ class ProjectScannerService:
         project_path: str,
     ) -> ProjectIndex:
         """Scan *project_path* and create/update a ProjectIndex record."""
+        # Validate project path
+        path = Path(project_path)
+        if not path.exists():
+            raise ValueError(f"Project path does not exist: {project_path}")
+        if not path.is_dir():
+            raise ValueError(f"Project path is not a directory: {project_path}")
+
         project_type = self._detect_type(project_path)
         frameworks = self._detect_frameworks(project_path)
         configuration = self._load_configuration(project_path, project_type)
@@ -143,11 +152,17 @@ class ProjectScannerService:
     # ------------------------------------------------------------------
 
     def _detect_type(self, project_path: str) -> str:
-        """Detect project type from config files."""
-        for filename, ptype in PROJECT_TYPE_INDICATORS.items():
-            if os.path.exists(os.path.join(project_path, filename)):
-                return ptype
-        return "unknown"
+        """Detect project type from config files with priority.
+
+        Returns the project type with the highest priority among matching indicators.
+        """
+        best_type = "unknown"
+        best_priority = -1
+        for filename, ptype, priority in PROJECT_TYPE_INDICATORS:
+            if os.path.exists(os.path.join(project_path, filename)) and priority > best_priority:
+                best_priority = priority
+                best_type = ptype
+        return best_type
 
     def _detect_frameworks(self, project_path: str) -> list[str]:
         """Detect frameworks from file indicators."""

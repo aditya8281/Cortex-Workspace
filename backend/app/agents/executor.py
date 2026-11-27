@@ -23,7 +23,6 @@ from backend.app.agents.tools.registry import (
     get_tool_registry,
 )
 from backend.app.db.session import SessionLocal
-from backend.app.services.intelligence.llm.manager import llm_manager
 from backend.app.services.memory.assembly import ContextAssemblyService
 from backend.app.services.memory.protocol import ContextRequest
 from backend.app.services.memory.providers import build_default_providers
@@ -149,6 +148,8 @@ class ExecutorAgent(BaseAgent):
             model_id = getattr(self._agent, "model_id", None) if self._agent else None
 
             if user_id:
+                from backend.app.services.intelligence.llm.manager import llm_manager
+
                 resolved_model = await llm_manager.resolve_model_id(model_id)
                 model_context_window = await llm_manager.resolve_context_window(resolved_model)
 
@@ -246,6 +247,8 @@ class ExecutorAgent(BaseAgent):
                 model_id = getattr(self._agent, "model_id", None) if self._agent else None
 
                 if user_id:
+                    from backend.app.services.intelligence.llm.manager import llm_manager
+
                     resolved_model = await llm_manager.resolve_model_id(model_id)
                     model_context_window = await llm_manager.resolve_context_window(resolved_model)
 
@@ -271,6 +274,7 @@ class ExecutorAgent(BaseAgent):
                 LLMMessage(role="user", content=task),
             ]
             model_id = getattr(self._agent, "model_id", None) if self._agent else None
+            from backend.app.services.intelligence.llm.manager import llm_manager
             response = await llm_manager.chat(messages, model=model_id, max_tokens=2048, temperature=0.3)
             return response.content
         except (RuntimeError, Exception):

@@ -15,6 +15,8 @@ try:
     import psutil as _psutil
 except ImportError:
     _psutil = None  # type: ignore[assignment]
+    import logging
+    logging.getLogger(__name__).warning("psutil not installed - device info will be limited")
 
 
 class DeviceInfoService:

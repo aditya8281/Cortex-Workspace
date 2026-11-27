@@ -6,11 +6,13 @@ import logging
 import threading
 from collections.abc import Callable
 from pathlib import Path
+from typing import Protocol
 
 from sqlalchemy.orm import Session
 
 from backend.app.services.awareness.file_watcher import FileChange, FileWatcherV2, get_file_watcher_v2
 from backend.app.services.memory.document_indexer import DocumentIndexer
+from backend.app.services.memory.incremental_indexer import IncrementalIndexer
 
 logger = logging.getLogger(__name__)
 
@@ -51,6 +53,19 @@ DOCUMENT_EXTENSIONS = {
 }
 
 
+class CodeIndexerProtocol(Protocol):
+    """Protocol for code indexers that can index individual files."""
+
+    def index_file(self, file_path: str, repo_id: int, user_id: int | None = None) -> bool:
+        """Index a single code file."""
+        ...
+
+
+def _default_code_indexer_factory(session_factory: Callable[[], Session]) -> IncrementalIndexer:
+    """Create an IncrementalIndexer for code files."""
+    return IncrementalIndexer(session_factory())
+
+
 class IndexingOrchestrator:
     """Routes file changes to the appropriate indexer.
 
@@ -67,12 +82,21 @@ class IndexingOrchestrator:
         document_indexer: DocumentIndexer | None = None,
         file_watcher: FileWatcherV2 | None = None,
         session_factory: Callable[[], Session] | None = None,
+        code_indexer: CodeIndexerProtocol | None = None,
     ):
         self._session_factory = session_factory
         self._db = db
         self._doc_indexer = document_indexer
+        self._code_indexer = code_indexer
         self._watcher = file_watcher or get_file_watcher_v2()
         self._watcher.set_callback(self._handle_change)
+
+        # If no code indexer provided but session_factory is available, create default
+        if self._code_indexer is None and self._session_factory is not None:
+            try:
+                self._code_indexer = _default_code_indexer_factory(self._session_factory)
+            except Exception as exc:
+                logger.warning("Failed to create default code indexer: %s", exc)
 
     def start_watching(self, repo_path: str) -> bool:
         return self._watcher.watch(repo_path)
@@ -89,10 +113,22 @@ class IndexingOrchestrator:
     def _handle_change(self, change: FileChange) -> None:
         ext = Path(change.path).suffix.lower()
 
+        # Handle code files
         if ext in CODE_EXTENSIONS:
-            logger.debug("Code change (deferred to existing pipeline): %s", change.path)
+            if self._code_indexer is not None:
+                try:
+                    # For code files, we need a repo_id. Try to resolve from path.
+                    repo_id = self._resolve_repo_id(change.path)
+                    user_id = self._resolve_user_id(None, change.path)
+                    self._code_indexer.index_file(change.path, repo_id=repo_id, user_id=user_id)
+                    logger.debug("Indexed code change: %s", change.path)
+                except Exception:
+                    logger.exception("Failed to index code change: %s", change.path)
+            else:
+                logger.debug("Code change detected but no code indexer available: %s", change.path)
             return
 
+        # Handle document files
         if ext not in DOCUMENT_EXTENSIONS:
             return
 
@@ -125,6 +161,40 @@ class IndexingOrchestrator:
                     session.close()
                 except Exception:
                     logger.debug("Session close failed for %s", change.path, exc_info=True)
+
+    def _resolve_repo_id(self, file_path: str) -> int:
+        """Find the repo_id that owns this file path."""
+        if self._session_factory is None:
+            raise ValueError("No session factory available to resolve repo_id")
+        session = self._session_factory()
+        try:
+            from backend.app.models.awareness.repo_index import RepoIndex
+            from backend.app.models.memory.indexed_file import IndexedFile
+
+            # Try to find repo from indexed file
+            result = (
+                session.query(IndexedFile.repo_id)
+                .filter(IndexedFile.file_path == file_path)
+                .order_by(IndexedFile.id.desc())
+                .first()
+            )
+            if result:
+                return result[0]
+
+            # Fallback: find repo by path prefix
+            repos = session.query(RepoIndex).all()
+            for repo in repos:
+                if file_path.startswith(repo.repo_path):
+                    return repo.id
+
+            # Last resort: most recent repo
+            latest_repo: RepoIndex | None = session.query(RepoIndex).order_by(RepoIndex.id.desc()).first()
+            if latest_repo is not None:
+                return latest_repo.id
+
+            raise ValueError(f"No repository found for file path: {file_path}")
+        finally:
+            session.close()
 
     @staticmethod
     def _resolve_user_id(session: Session | None, file_path: str) -> int | None:

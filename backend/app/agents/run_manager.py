@@ -19,7 +19,6 @@ from backend.app.agents.planner import PlannerAgent
 from backend.app.agents.run_store import RunStore
 from backend.app.core.config import settings
 from backend.app.models.cognition.agent import Agent, AgentFeedback, AgentRun, AgentStep
-from backend.app.services.intelligence.llm.manager import llm_manager
 
 logger = logging.getLogger(__name__)
 
@@ -35,6 +34,8 @@ class AgentRunManager:
         event_callback: Any | None = None,
     ):
         self.db = db
+        from backend.app.services.intelligence.llm.manager import llm_manager
+
         self.planner = planner or PlannerAgent(llm_chat=llm_manager.chat)
         self.executor = executor or ExecutorAgent()
         self._event_callback = event_callback

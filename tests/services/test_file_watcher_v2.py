@@ -65,7 +65,7 @@ def test_handler_debounce_delays_not_drops():
 
     class FakeEvent:
         is_directory = False
-        src_path = "/repo/src/main.py"
+        src_path = "/repo/src/main.txt"
 
     handler.on_created(FakeEvent())
     handler.on_modified(FakeEvent())

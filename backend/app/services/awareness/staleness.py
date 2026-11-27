@@ -11,7 +11,8 @@ def is_indexed_file_stale(repo_path: str, file_path: str) -> bool:
     This is the service-layer replacement for IndexedFile.is_stale(),
     keeping the model clean of filesystem operations.
     """
-    full_path = os.path.join(repo_path, file_path)
+    # If file_path is absolute, use it directly; otherwise join with repo_path
+    full_path = file_path if os.path.isabs(file_path) else os.path.join(repo_path, file_path)
     try:
         os.stat(full_path)
         return False
