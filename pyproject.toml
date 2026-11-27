@@ -60,6 +60,9 @@ filterwarnings = []
 asyncio_mode = "auto"
 # Enforce deterministic test ordering within modules
 addopts = ["--tb=short", "-q"]
+markers = [
+    "e2e: marks tests as end-to-end (requires live services: Postgres, Qdrant, Ollama)",
+]
 
 [tool.ruff]
 line-length = 120

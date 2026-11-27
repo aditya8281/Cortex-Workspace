@@ -30,6 +30,24 @@ def get_request_id() -> str:
     return _request_id_var.get()
 
 
+def copy_request_id_context() -> dict:
+    """Capture the current request ID context for use in background tasks.
+
+    Returns a dict that can be passed to restore_request_id_context().
+    """
+    return {"request_id": _request_id_var.get()}
+
+
+def restore_request_id_context(ctx: dict) -> None:
+    """Restore the request ID context for background tasks.
+
+    Call this at the start of a background task that was created with
+    a context captured by copy_request_id_context().
+    """
+    if ctx.get("request_id"):
+        _request_id_var.set(ctx["request_id"])
+
+
 class RequestIdFilter(logging.Filter):
     def filter(self, record: logging.LogRecord) -> bool:
         record.request_id = _request_id_var.get() or "-"

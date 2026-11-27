@@ -122,7 +122,9 @@ class Settings(BaseSettings):
     DUCKDUCKGO_HTML_BASE_URL: str = "https://html.duckduckgo.com/html"
 
     # CSP connect-src override for development (allows localhost WS for hot-reload)
-    CSP_DEV_CONNECT_SRC: str = "http://localhost:* ws://localhost:*"
+    # Explicit ports instead of wildcards to avoid CSP weakening
+    # 8000 = backend API, 3000 = frontend dev server, 8001 = frontend proxy, 6006 = storybook
+    CSP_DEV_CONNECT_SRC: str = "http://localhost:8000 http://localhost:3000 http://localhost:8001 http://localhost:6006 ws://localhost:8000 ws://localhost:3000 ws://localhost:8001 ws://localhost:6006"
 
     # LLM Settings
     LLM_PROVIDER: str = "auto"  # "auto", "llama_cpp", "ollama", "none"
