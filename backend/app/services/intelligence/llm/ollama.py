@@ -67,6 +67,10 @@ class OllamaProvider(LLMProvider):
     def provider_name(self) -> str:
         return "ollama"
 
+    async def default_model(self) -> str | None:
+        """Get the default model from settings or first available."""
+        return await self._default_model()
+
     async def is_available(self) -> bool:
         """Check if Ollama service is available."""
         try:

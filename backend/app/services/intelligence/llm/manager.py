@@ -325,7 +325,8 @@ class LLMManager:
 
     async def _check_available(self, provider: LLMProvider) -> bool:
         # Check circuit breaker first
-        provider_name = getattr(provider, "provider_name", lambda: "unknown")()
+        provider_name = getattr(provider, "provider_name", "unknown")
+        logger.info("DEBUG: Checking availability of provider: %s", provider_name)
         if "ollama" in provider_name.lower() and not ollama_circuit_breaker.allow_request():
             logger.debug("Ollama circuit breaker OPEN — skipping availability check")
             return False
@@ -335,7 +336,10 @@ class LLMManager:
 
         try:
             if isinstance(provider, OllamaProvider):
-                return await provider.is_available()
+                logger.info("DEBUG: Checking Ollama provider availability")
+                available = await provider.is_available()
+                logger.info("DEBUG: Ollama provider is_available returned: %s", available)
+                return available
             elif isinstance(provider, LlamaCppProvider):
                 import os
 
@@ -353,7 +357,7 @@ class LLMManager:
                     return False
             return False
         except (ConnectionError, TimeoutError, OSError) as e:
-            logger.debug("Provider %s unavailable: %s", getattr(provider, "provider_name", lambda: "?")(), e)
+            logger.debug("Provider %s unavailable: %s", getattr(provider, "provider_name", "?"), e)
             return False
 
     async def chat(
@@ -373,7 +377,7 @@ class LLMManager:
 
         async with self._semaphore:
             provider = await self._get_active()
-        provider_name = getattr(provider, "provider_name", lambda: "unknown")()
+        provider_name = getattr(provider, "provider_name", "unknown")
         is_ollama = "ollama" in provider_name.lower()
         is_llamacpp = "llama" in provider_name.lower() and "cpp" in provider_name.lower()
         inference_label = "🟢 OLLAMA" if is_ollama else "🔵 LLAMA.CPP" if is_llamacpp else "⚪ UNKNOWN"
@@ -488,7 +492,7 @@ class LLMManager:
         """
         async with self._semaphore:
             provider = await self._get_active()
-        provider_name = getattr(provider, "provider_name", lambda: "unknown")()
+        provider_name = getattr(provider, "provider_name", "unknown")
         is_ollama = "ollama" in provider_name.lower()
         is_llamacpp = "llama" in provider_name.lower() and "cpp" in provider_name.lower()
 
@@ -548,7 +552,7 @@ class LLMManager:
     ):
         async with self._semaphore:
             provider = await self._get_active()
-        provider_name = getattr(provider, "provider_name", lambda: "unknown")()
+        provider_name = getattr(provider, "provider_name", "unknown")
         is_ollama = "ollama" in provider_name.lower()
         is_llamacpp = "llama" in provider_name.lower() and "cpp" in provider_name.lower()
 

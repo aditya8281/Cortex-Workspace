@@ -176,7 +176,8 @@ def _get_default_sync_paths() -> list[dict[str, Any]]:
     return resolved
 
 
-# Directories to exclude from sync by default
+# Directories to exclude from sync by default (exact name matches only)
+# .local/share split into .local and share to avoid substring matches
 DEFAULT_EXCLUDE_DIRS = [
     ".git",
     "node_modules",
@@ -189,7 +190,8 @@ DEFAULT_EXCLUDE_DIRS = [
     "target",
     ".cache",
     "tmp",
-    ".local/share",
+    ".local",
+    "share",
     ".npm",
     ".cargo",
     ".rustup",

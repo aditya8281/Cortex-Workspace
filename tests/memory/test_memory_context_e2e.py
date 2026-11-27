@@ -7,17 +7,20 @@ PostgreSQL, Qdrant, and Ollama. They require live services to be running.
 from __future__ import annotations
 
 import json
+import os
 import time
 import urllib.parse
 import urllib.request
 
 import pytest
 
+# Run e2e tests if services are available (check if API is reachable)
+_services_available = os.environ.get("CORTEX_E2E") == "1" or os.environ.get("CI") == "true"
 
 @pytest.mark.e2e
 @pytest.mark.skipif(
-    True,  # Skip by default; run with -m e2e to enable
-    reason="Requires live Postgres, Qdrant, and Ollama on localhost:8000",
+    not _services_available,
+    reason="Requires live Postgres, Qdrant, and Ollama on localhost:8000. Set CORTEX_E2E=1 to run.",
 )
 class TestMemoryContextE2E:
     """Full end-to-end tests for Memory Context Protocol."""
@@ -25,16 +28,25 @@ class TestMemoryContextE2E:
     BASE_URL = "http://localhost:8000"
     FRONTEND_URL = "http://localhost:3000"
 
+    def _unique_suffix(self) -> str:
+        """Generate a unique suffix for usernames to avoid conflicts on re-runs."""
+        import time
+        return f"{int(time.time() * 1000)}"
+
     def _register_user(self, username: str, email: str, password: str = "TestPass123!") -> dict:
         """Register a user and return auth tokens."""
+        # Add unique suffix to avoid conflicts on re-runs
+        suffix = self._unique_suffix()
+        unique_username = f"{username}_{suffix}"
+        unique_email = f"{username}_{suffix}@test.com"
         data = json.dumps(
             {
-                "username": username,
-                "full_name": f"Test {username}",
-                "password": password,
-                "email": email,
-                "nickname": username,
-                "confirm_password": password,
+                "username": unique_username,
+                "full_name": f"Test {unique_username}",
+                "password": "TestPass123!",
+                "email": unique_email,
+                "nickname": unique_username,
+                "confirm_password": "TestPass123!",
                 "vault_password": "VaultPass123!",
             }
         ).encode()
