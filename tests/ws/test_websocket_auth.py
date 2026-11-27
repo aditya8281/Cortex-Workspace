@@ -9,6 +9,9 @@ def _make_token(user_id: int = 1) -> str:
     return create_access_token({"sub": str(user_id)})
 
 
+from starlette.websockets import WebSocketDisconnect
+
+
 @pytest.mark.parametrize(
     "path",
     [
@@ -21,11 +24,11 @@ def _make_token(user_id: int = 1) -> str:
     ],
 )
 def test_ws_rejects_no_token(client, path: str):
-    """Every WS endpoint must send an error when no token is provided."""
-    with client.websocket_connect(path) as ws:
-        msg = ws.receive_json()
-    assert msg.get("type") == "error"
-    assert "message" in msg
+    """Every WS endpoint must reject connections with no token."""
+    # When token is missing, server closes with code 4001 before accept
+    with pytest.raises(WebSocketDisconnect) as exc_info, client.websocket_connect(path) as ws:
+        ws.receive_json()
+    assert exc_info.value.code == 4001
 
 
 @pytest.mark.parametrize(
@@ -40,11 +43,10 @@ def test_ws_rejects_no_token(client, path: str):
     ],
 )
 def test_ws_rejects_bad_token(client, path: str):
-    """Every WS endpoint must send an error for a garbage token."""
-    with client.websocket_connect(path, headers={"sec-websocket-protocol": "garbage-token"}) as ws:
-        msg = ws.receive_json()
-    assert msg.get("type") == "error"
-    assert "message" in msg
+    """Every WS endpoint must reject connections with invalid token."""
+    with pytest.raises(WebSocketDisconnect) as exc_info, client.websocket_connect(path, headers={"sec-websocket-protocol": "garbage-token"}) as ws:
+        ws.receive_json()
+    assert exc_info.value.code == 4001
 
 
 def test_ws_demo_echo(client):

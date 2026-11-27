@@ -5,6 +5,7 @@ from uuid import uuid4
 
 import pytest
 from jose import jwt
+from starlette.websockets import WebSocketDisconnect
 
 from backend.app.core.config import settings
 from backend.app.core.security import create_access_token
@@ -38,10 +39,9 @@ def _valid_token(user_id: int = 1) -> str:
 def test_ws_rejects_expired_token(client, path: str):
     """Expired JWT is rejected by all WS endpoints."""
     token = _expired_token()
-    with client.websocket_connect(path, headers={"sec-websocket-protocol": token}) as ws:
-        msg = ws.receive_json()
-    assert msg.get("type") == "error"
-    assert "message" in msg
+    with pytest.raises(WebSocketDisconnect) as exc_info, client.websocket_connect(path, headers={"sec-websocket-protocol": token}) as ws:
+        ws.receive_json()
+    assert exc_info.value.code == 4001
 
 
 @pytest.mark.parametrize(
@@ -64,7 +64,6 @@ def test_ws_rejects_nonexistent_user(client, path: str):
     returns None → Exception raised.
     """
     token = _valid_token(user_id=99999)
-    with client.websocket_connect(path, headers={"sec-websocket-protocol": token}) as ws:
-        msg = ws.receive_json()
-    assert msg.get("type") == "error"
-    assert "message" in msg
+    with pytest.raises(WebSocketDisconnect) as exc_info, client.websocket_connect(path, headers={"sec-websocket-protocol": token}) as ws:
+        ws.receive_json()
+    assert exc_info.value.code == 4001
