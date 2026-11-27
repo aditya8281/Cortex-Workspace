@@ -227,23 +227,22 @@ async def lifespan(app: FastAPI):
         await download_manager.start()
         logger.info("Download manager started")
 
-        if "pytest" not in sys.modules:
-            try:
-                from backend.app.db.session import SessionLocal as _SyncSession
-                from backend.app.models.integration.sync_state import SyncState as _SyncState
+        try:
+            from backend.app.db.session import SessionLocal as _SyncSession
+            from backend.app.models.integration.sync_state import SyncState as _SyncState
 
-                _sdb = _SyncSession()
-                try:
-                    active_states = _sdb.query(_SyncState).filter(_SyncState.status == "active").all()
-                    _watcher = get_file_watcher_v2()
-                    for state in active_states:
-                        _watcher.watch(state.repo_path)
-                    if active_states:
-                        logger.info("Recovered %d active sync state(s)", len(active_states))
-                finally:
-                    _sdb.close()
-            except Exception as e:
-                logger.warning("Failed to recover sync states on startup: %s", e)
+            _sdb = _SyncSession()
+            try:
+                active_states = _sdb.query(_SyncState).filter(_SyncState.status == "active").all()
+                _watcher = get_file_watcher_v2()
+                for state in active_states:
+                    _watcher.watch(state.repo_path)
+                if active_states:
+                    logger.info("Recovered %d active sync state(s)", len(active_states))
+            finally:
+                _sdb.close()
+        except Exception as e:
+            logger.warning("Failed to recover sync states on startup: %s", e)
 
         # Background library scrape (non-blocking — updates library.json once)
         if "pytest" not in sys.modules:

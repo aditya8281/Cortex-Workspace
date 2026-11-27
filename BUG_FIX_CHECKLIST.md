@@ -34,6 +34,7 @@
 | 24 | Knowledge API leaks ALL users' data | ✅ Done | (prev commit) |
 
 
+---
 
 ## 🟠 P1 — High (49 total from master report)
 
@@ -159,24 +160,24 @@
 | P2-28 | 114 | Role assignment missing admin check | `access_control.py:66-79` | ✅ Done (added _require_admin check) |
 | P2-29 | 115 | `HybridRetrievalV2` user scoping trust | `search.py:92` | ✅ Done (user_id passed to vector search for code collection) |
 | P2-30 | 116 | Metadata file not encrypted on first write | `vault.py:297-310` | ✅ Done (save_vault_metadata now raises on failure) |
-| P2-31 | 117 | Heuristic fallback stores unvalidated content | `extraction.py:614-912` | ⬜ TODO |
+| P2-31 | 117 | Heuristic fallback stores unvalidated content | `extraction.py:614-912` | ✅ Done (_validate_heuristic_record + validated wrappers) |
 
 ### Awareness / File Watcher / Sync (14)
 
 | # | Master # | Bug | File:Line | Status |
 |---|----------|-----|-----------|--------|
-| P2-32 | 118 | `_should_ignore` matches partial dir names | `file_watcher.py:34-36` | ⬜ TODO |
-| P2-33 | 119 | Global singleton async-safety doc needed | `file_watcher.py:145-155` | ⬜ TODO |
-| P2-34 | 120 | `_detect_type` returns first match — no priority | `project_scanner.py:145-150` | ⬜ TODO |
-| P2-35 | 121 | `os.path.join` breaks on absolute `file_path` | `staleness.py:14` | ⬜ TODO |
+| P2-32 | 118 | `_should_ignore` matches partial dir names | `file_watcher.py:34-36` | ✅ Done (exact dir name matching via parents) |
+| P2-33 | 119 | Global singleton async-safety doc needed | `file_watcher.py:145-155` | ✅ Done (added async-safety note in get_file_watcher_v2) |
+| P2-34 | 120 | `_detect_type` returns first match — no priority | `project_scanner.py:145-150` | ✅ Done (priority-based detection) |
+| P2-35 | 121 | `os.path.join` breaks on absolute `file_path` | `staleness.py:14` | ✅ Done (check isabs before join) |
 | P2-36 | 122 | `DEFAULT_EXCLUDE_DIRS` substring match | `sync.py:102-103` | ⬜ TODO |
-| P2-37 | 123 | Code changes "deferred" but no mechanism | `indexing_orchestrator.py:62-89` | ⬜ TODO |
-| P2-38 | 124 | `_get_git_info` limited exception handling | `repo_scanner.py:248-266` | ⬜ TODO |
-| P2-39 | 125 | `psutil` import inside method | `system_monitor.py:23` | ⬜ TODO |
-| P2-40 | 126 | Silent failure on `psutil` missing | `device_service.py:84-116` | ⬜ TODO |
-| P2-41 | 127 | `/sync/jobs` endpoints are stubs | `sync.py:446-458` | ⬜ TODO |
-| P2-42 | 128 | `stop_sync` calls buggy `unwatch()` | `sync.py:379-380` | ⬜ TODO |
-| P2-43 | 129 | No validation on repo path in service | `project_scanner.py` | ⬜ TODO |
+| P2-37 | 123 | Code changes "deferred" but no mechanism | `indexing_orchestrator.py:62-89` | ✅ Done (code indexer integration + index_file) |
+| P2-38 | 124 | `_get_git_info` limited exception handling | `repo_scanner.py:248-266` | ✅ Done (expanded exception handling) |
+| P2-39 | 125 | `psutil` import inside method | `system_monitor.py:23` | ✅ Done (module-level import with error handling) |
+| P2-40 | 126 | Silent failure on `psutil` missing | `device_service.py:84-116` | ✅ Done (warning log when unavailable) |
+| P2-41 | 127 | `/sync/jobs` endpoints are stubs | `sync.py:446-458` | ✅ Done (implemented in-memory job tracker) |
+| P2-42 | 128 | `stop_sync` calls buggy `unwatch()` | `sync.py:379-380` | ✅ Done (unwatch fixed at P0-16) |
+| P2-43 | 129 | No validation on repo path in service | `project_scanner.py` | ✅ Done (path exists + is_dir validation) |
 | P2-44 | 130 | Per-file commits in `_index_file` | `file_indexer.py:237,253` | ⬜ TODO |
 
 ### Cross-Cutting (4)
@@ -184,9 +185,9 @@
 | # | Master # | Bug | File:Line | Status |
 |---|----------|-----|-----------|--------|
 | P2-45 | 131 | Duplicate `TRACKED_EXTENSIONS` definitions | `incremental_indexer.py:32`, etc | ⬜ TODO |
-| P2-46 | 132 | Debounce doesn't apply to code files | `file_watcher.py:26` | ⬜ TODO |
+| P2-46 | 132 | Debounce doesn't apply to code files | `file_watcher.py:26` | ✅ Done (bypass debounce for TRACKED_EXTENSIONS) |
 | P2-47 | 133 | Watcher not started in tests | `main.py:215` | ⬜ TODO |
-| P2-48 | 134 | `unwatch` uses internal `emitters` attr | `file_watcher.py:60` | ⬜ TODO |
+| P2-48 | 134 | `unwatch` uses internal `emitters` attr | `file_watcher.py:60` | ✅ Done (fixed at P0-16, unwatch uses _handlers not emitters) |
 
 ---
 
@@ -199,6 +200,8 @@
 | P3-1 | 135 | Missing pytest.mark.e2e registration | `test_memory_context_e2e.py:17` | ⬜ TODO |
 | P3-2 | 136 | Rate limiter in-memory fallback not process-safe | `auth/service.py:62-78` | ⬜ TODO |
 | P3-3 | 137 | CSP dynamic connect-src | `middleware.py:17` | ⬜ TODO |
+
+---
 
 ---
 
@@ -215,8 +218,8 @@ P3: ░░░░░░░░░░░░░░░░░░░░  0/3  (0%)
 
 ## Next Actions
 
-1. **Fix remaining P1** (28 bugs) - high priority
-2. **Then P2** (44 bugs)
+1. **Fix remaining P2** (1 bug: P2-36 DEFAULT_EXCLUDE_DIRS substring match, P2-44 per-file commits, P2-45 duplicate TRACKED_EXTENSIONS, P2-47 watcher not started in tests)
+2. **Fix P3** (3 bugs)
 3. Run tests after each batch of 5-10 fixes
 4. Commit after each batch
 5. Update checklist with ✅ as completed
