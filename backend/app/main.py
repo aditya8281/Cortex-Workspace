@@ -11,6 +11,8 @@ from collections.abc import Coroutine
 from pathlib import Path
 from typing import Any
 
+from backend.app.core.logging import copy_request_id_context, restore_request_id_context
+
 # Ensure project root is on sys.path when running this file directly.
 _ROOT = Path(__file__).resolve().parents[2]
 if str(_ROOT) not in sys.path:
@@ -71,7 +73,12 @@ def _background_task_done(task: asyncio.Task[Any]) -> None:
 
 
 def _start_background_task(coroutine: Coroutine[Any, Any, Any]) -> asyncio.Task[Any]:
-    task = asyncio.create_task(coroutine)
+    """Start a background task with request ID context propagation."""
+    ctx = copy_request_id_context()
+    async def _wrapped() -> Any:
+        restore_request_id_context(ctx)
+        return await coroutine
+    task = asyncio.create_task(_wrapped())
     _background_tasks.add(task)
     task.add_done_callback(_background_task_done)
     return task
@@ -358,9 +365,7 @@ async def lifespan(app: FastAPI):
                             on_startup=WorkerSettings.on_startup,
                             on_shutdown=WorkerSettings.on_shutdown,
                         )
-                        _arq_worker_task = asyncio.create_task(_arq_worker.async_run())
-                        _background_tasks.add(_arq_worker_task)
-                        _arq_worker_task.add_done_callback(_background_task_done)
+                        _arq_worker_task = _start_background_task(_arq_worker.async_run())
                         logger.info("Background task worker started (attempt %d)", attempt + 1)
                         return True
                     except Exception as e:
@@ -379,8 +384,7 @@ async def lifespan(app: FastAPI):
                             return False
 
             # Start worker with retry logic (non-blocking)
-            _start_arq_worker_task = asyncio.create_task(_start_arq_worker_with_retry())
-            _background_tasks.add(_start_arq_worker_task)
+            _start_arq_worker_task = _start_background_task(_start_arq_worker_with_retry())
 
         yield
 

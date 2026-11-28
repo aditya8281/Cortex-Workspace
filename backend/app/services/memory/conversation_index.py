@@ -16,6 +16,7 @@ from sqlalchemy import exists, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, aliased
 
+from backend.app.core.logging import copy_request_id_context, restore_request_id_context
 from backend.app.core.vector_db import VectorDB, get_vector_db
 from backend.app.models.interaction.conversation import Conversation, ConversationMessage
 from backend.app.models.memory.conversation_summary import ConversationSummary
@@ -165,13 +166,15 @@ def schedule_conversation_index(
     if not background_jobs_enabled():
         return None
     factory = session_factory or _default_session_factory
-    task = asyncio.create_task(
-        index_conversation_background(
+    ctx = copy_request_id_context()
+    async def _wrapped() -> Any:
+        restore_request_id_context(ctx)
+        return await index_conversation_background(
             conversation_id,
             user_id,
             session_factory=factory,
         )
-    )
+    task = asyncio.create_task(_wrapped())
     _CONVERSATION_INDEX_TASKS.add(task)
     task.add_done_callback(_conversation_index_task_done)
     return task

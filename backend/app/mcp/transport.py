@@ -16,6 +16,8 @@ from abc import ABC, abstractmethod
 from collections.abc import AsyncGenerator
 from typing import Any
 
+from backend.app.core.logging import copy_request_id_context, restore_request_id_context
+
 logger = logging.getLogger(__name__)
 
 
@@ -53,7 +55,11 @@ class StdioTransport(MCPTransport):
 
     async def start(self):
         """Start reading responses in background."""
-        self._read_task = asyncio.create_task(self._read_loop())
+        ctx = copy_request_id_context()
+        async def _wrapped() -> None:
+            restore_request_id_context(ctx)
+            await self._read_loop()
+        self._read_task = asyncio.create_task(_wrapped())
 
     async def _read_loop(self):
         """Continuously read responses from stdout."""

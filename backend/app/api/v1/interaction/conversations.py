@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
@@ -12,6 +13,7 @@ from sqlalchemy.orm import Session
 
 from backend.app.core.config import settings
 from backend.app.core.db import get_current_user, get_db
+from backend.app.core.logging import copy_request_id_context, restore_request_id_context
 from backend.app.models.interaction.conversation import Conversation
 from backend.app.models.interaction.user import User
 from backend.app.services.interaction.stream_manager import stream_manager
@@ -1025,14 +1027,16 @@ async def send_message(
 
     # Create buffer and start background task
     stream_manager.get_or_create_buffer(conversation_id)
-    task = asyncio.create_task(
-        _generate_response_task(
+    ctx = copy_request_id_context()
+    async def _wrapped() -> Any:
+        restore_request_id_context(ctx)
+        return await _generate_response_task(
             conversation_id,
             payload.content,
             current_user.id,
             model=payload.model,
         )
-    )
+    task = asyncio.create_task(_wrapped())
     stream_manager.register_task(conversation_id, task)
 
     return {"status": "generating", "conversation_id": conversation_id}

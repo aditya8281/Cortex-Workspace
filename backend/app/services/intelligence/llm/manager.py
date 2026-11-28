@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from backend.app.agents.token_counter import count_message_tokens, count_tokens
 from backend.app.core.circuit_breaker import ollama_circuit_breaker
 from backend.app.core.config import settings
+from backend.app.core.logging import copy_request_id_context, restore_request_id_context
 from backend.app.services.intelligence.llm.llama_cpp import LlamaCppProvider
 from backend.app.services.intelligence.llm.ollama import OllamaProvider
 from backend.app.services.intelligence.llm.provider import LLMMessage, LLMModelInfo, LLMProvider, LLMResponse
@@ -151,7 +152,11 @@ class LLMManager:
         """Start the periodic health check background task."""
         if self._health_check_task is not None:
             self._health_check_task.cancel()
-        self._health_check_task = asyncio.create_task(self._periodic_health_check())
+        ctx = copy_request_id_context()
+        async def _wrapped() -> None:
+            restore_request_id_context(ctx)
+            await self._periodic_health_check()
+        self._health_check_task = asyncio.create_task(_wrapped())
 
     async def _periodic_health_check(self) -> None:
         """Periodically check all providers and update active if needed."""

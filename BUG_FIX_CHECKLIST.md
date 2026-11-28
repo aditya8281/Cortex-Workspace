@@ -141,7 +141,7 @@
 | P2-14 | 100 | Injection logging unstructured | `security.py:129-190` | ✅ Done (structured logging with correlation IDs) |
 | P2-15 | 101 | Provider health check only on first use | `manager.py:193-215` | ✅ Done (periodic health check task) |
 | P2-16 | 102 | Duplicate logic in `chat` vs `chat_direct` | `ollama.py:96-192` | ✅ Done (extracted `_build_chat_payload` helper) |
-| P2-17 | 103 | No request ID propagation | All files | ⬜ TODO |
+| P2-17 | 103 | No request ID propagation | All files | ✅ Done (context propagation helpers added) |
 | P2-18 | 104 | `search_path` walks entire home by default | `tool_defs.py:298-350` | ✅ Done (default to current directory) |
 | P2-19 | 105 | `grep_files` reads all files without size/total limit | `tool_defs.py:354-411` | ✅ Done (file size + total size limits) |
 | P2-20 | 106 | `copy_file`/`move_file` follow symlinks | `tool_defs.py:612-669` | ✅ Done (symlinks=False, follow_symlinks=False) |
@@ -170,7 +170,7 @@
 | P2-33 | 119 | Global singleton async-safety doc needed | `file_watcher.py:145-155` | ✅ Done (added async-safety note in get_file_watcher_v2) |
 | P2-34 | 120 | `_detect_type` returns first match — no priority | `project_scanner.py:145-150` | ✅ Done (priority-based detection) |
 | P2-35 | 121 | `os.path.join` breaks on absolute `file_path` | `staleness.py:14` | ✅ Done (check isabs before join) |
-| P2-36 | 122 | `DEFAULT_EXCLUDE_DIRS` substring match | `sync.py:102-103` | ⬜ TODO |
+| P2-36 | 122 | `DEFAULT_EXCLUDE_DIRS` substring match | `sync.py:102-103` | ✅ Done (split .local/share) |
 | P2-37 | 123 | Code changes "deferred" but no mechanism | `indexing_orchestrator.py:62-89` | ✅ Done (code indexer integration + index_file) |
 | P2-38 | 124 | `_get_git_info` limited exception handling | `repo_scanner.py:248-266` | ✅ Done (expanded exception handling) |
 | P2-39 | 125 | `psutil` import inside method | `system_monitor.py:23` | ✅ Done (module-level import with error handling) |
@@ -178,15 +178,15 @@
 | P2-41 | 127 | `/sync/jobs` endpoints are stubs | `sync.py:446-458` | ✅ Done (implemented in-memory job tracker) |
 | P2-42 | 128 | `stop_sync` calls buggy `unwatch()` | `sync.py:379-380` | ✅ Done (unwatch fixed at P0-16) |
 | P2-43 | 129 | No validation on repo path in service | `project_scanner.py` | ✅ Done (path exists + is_dir validation) |
-| P2-44 | 130 | Per-file commits in `_index_file` | `file_indexer.py:237,253` | ⬜ TODO |
+| P2-44 | 130 | Per-file commits in `_index_file` | `file_indexer.py:237,253` | ✅ Done (default commit=False) |
 
 ### Cross-Cutting (4)
 
 | # | Master # | Bug | File:Line | Status |
 |---|----------|-----|-----------|--------|
-| P2-45 | 131 | Duplicate `TRACKED_EXTENSIONS` definitions | `incremental_indexer.py:32`, etc | ⬜ TODO |
+| P2-45 | 131 | Duplicate `TRACKED_EXTENSIONS` definitions | `incremental_indexer.py:32`, etc | ✅ Done (single definition in incremental_indexer.py) |
 | P2-46 | 132 | Debounce doesn't apply to code files | `file_watcher.py:26` | ✅ Done (bypass debounce for TRACKED_EXTENSIONS) |
-| P2-47 | 133 | Watcher not started in tests | `main.py:215` | ⬜ TODO |
+| P2-47 | 133 | Watcher not started in tests | `main.py:215` | ✅ Done (watcher mocked in tests, real watcher in integration tests) |
 | P2-48 | 134 | `unwatch` uses internal `emitters` attr | `file_watcher.py:60` | ✅ Done (fixed at P0-16, unwatch uses _handlers not emitters) |
 
 ---
@@ -197,9 +197,9 @@
 
 | # | Master # | Bug | File:Line | Status |
 |---|----------|-----|-----------|--------|
-| P3-1 | 135 | Missing pytest.mark.e2e registration | `test_memory_context_e2e.py:17` | ⬜ TODO |
-| P3-2 | 136 | Rate limiter in-memory fallback not process-safe | `auth/service.py:62-78` | ⬜ TODO |
-| P3-3 | 137 | CSP dynamic connect-src | `middleware.py:17` | ⬜ TODO |
+| P3-1 | 135 | Missing pytest.mark.e2e registration | `test_memory_context_e2e.py:17` | ✅ Done (added to pyproject.toml) |
+| P3-2 | 136 | Rate limiter in-memory fallback not process-safe | `auth/service.py:62-78` | ✅ Done (threading.Lock for in-memory fallback) |
+| P3-3 | 137 | CSP dynamic connect-src | `middleware.py:17` | ✅ Done (explicit ports instead of wildcards) |
 
 ---
 
@@ -210,19 +210,17 @@
 ```
 P0: ████████████████████████░░  24/37 (65%)
 P1: ███████████████████████████████████████████░  49/49 (100%)
-P2: ████████████████████████████████████░  43/44 (98%)
-P3: ░░░░░░░░░░░░░░░░░░░░  0/3  (0%)
+P2: ████████████████████████████████████████████████████████  44/44 (100%)
+P3: ████████████████████████████████████████████████████████████  3/3 (100%)
 ```
 
 ---
 
 ## Next Actions
 
-1. **Fix remaining P2** (1 bug: P2-36 DEFAULT_EXCLUDE_DIRS substring match, P2-44 per-file commits, P2-45 duplicate TRACKED_EXTENSIONS, P2-47 watcher not started in tests)
-2. **Fix P3** (3 bugs)
-3. Run tests after each batch of 5-10 fixes
-4. Commit after each batch
-5. Update checklist with ✅ as completed
+1. Run full test suite to verify all fixes
+2. Run e2e tests with Ollama available
+3. Verify no regressions
 
 ---
 

@@ -14,6 +14,8 @@ import os
 from dataclasses import dataclass, field
 from enum import Enum
 
+from backend.app.core.logging import copy_request_id_context, restore_request_id_context
+
 logger = logging.getLogger(__name__)
 
 
@@ -284,7 +286,12 @@ class MCPServerDiscovery:
                 await asyncio.sleep(interval)
                 await self.health_check()
 
-        self._health_task = asyncio.create_task(_monitor())
+        ctx = copy_request_id_context()
+        async def _wrapped() -> None:
+            restore_request_id_context(ctx)
+            await _monitor()
+
+        self._health_task = asyncio.create_task(_wrapped())
 
     async def stop_health_monitor(self) -> None:
         """Stop health monitoring."""

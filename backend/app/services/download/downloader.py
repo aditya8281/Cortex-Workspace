@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from backend.app.core.config import settings
+from backend.app.core.logging import copy_request_id_context, restore_request_id_context
 
 logger = logging.getLogger(__name__)
 
@@ -125,7 +126,11 @@ class DownloadManager:
         if self._started:
             return
         self._started = True
-        self._worker_task = asyncio.create_task(self._worker())
+        ctx = copy_request_id_context()
+        async def _wrapped() -> None:
+            restore_request_id_context(ctx)
+            await self._worker()
+        self._worker_task = asyncio.create_task(_wrapped())
         logger.info("Download manager worker started (max_concurrent=%d)", self.max_concurrent)
 
     async def stop(self) -> None:

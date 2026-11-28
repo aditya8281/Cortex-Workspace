@@ -20,6 +20,7 @@ from typing import Any
 import httpx
 
 from backend.app.core.config import settings
+from backend.app.core.logging import copy_request_id_context, restore_request_id_context
 
 logger = logging.getLogger(__name__)
 
@@ -188,10 +189,18 @@ class OllamaCatalogService:
         live_sources: list[str] = []
 
         if include_cloud:
-            live_tasks.append(asyncio.create_task(self.fetch_cloud_models()))
+            ctx = copy_request_id_context()
+            async def _wrapped_cloud() -> Any:
+                restore_request_id_context(ctx)
+                return await self.fetch_cloud_models()
+            live_tasks.append(asyncio.create_task(_wrapped_cloud()))
             live_sources.append("cloud")
         if include_local:
-            live_tasks.append(asyncio.create_task(self.fetch_local_models()))
+            ctx = copy_request_id_context()
+            async def _wrapped_local() -> Any:
+                restore_request_id_context(ctx)
+                return await self.fetch_local_models()
+            live_tasks.append(asyncio.create_task(_wrapped_local()))
             live_sources.append("local")
 
         if live_tasks:

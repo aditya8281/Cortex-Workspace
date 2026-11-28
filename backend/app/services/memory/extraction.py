@@ -18,6 +18,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from backend.app.core.config import settings
+from backend.app.core.logging import copy_request_id_context, restore_request_id_context
 from backend.app.core.vector_db import VectorDB, get_vector_db
 from backend.app.models.interaction.conversation import Conversation, ConversationMessage
 from backend.app.models.memory.episodic import EpisodicMemory
@@ -1913,7 +1914,9 @@ def schedule_memory_extraction(
     if previous is not None and not previous.done():
         previous.cancel()
 
+    ctx = copy_request_id_context()
     async def _run() -> list[dict]:
+        restore_request_id_context(ctx)
         async with _EXTRACTION_SLOT:
             return await extract_memory_background(
                 conversation_id,

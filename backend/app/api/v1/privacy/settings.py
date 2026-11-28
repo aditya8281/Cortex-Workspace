@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from backend.app.core.config import settings
 from backend.app.core.db import get_current_user, get_db
+from backend.app.core.logging import copy_request_id_context, restore_request_id_context
 from backend.app.models.intelligence.model_catalog import ModelCatalog
 from backend.app.models.interaction.user import User
 from backend.app.models.privacy.user_settings import UserModelSettings
@@ -285,12 +286,16 @@ async def refresh_catalogue(
     current_user: User = Depends(get_current_user),
 ):
     """Refresh the Ollama catalog."""
-    import asyncio
 
     from backend.app.services.intelligence.library_scraper import scrape_library_background
     from backend.app.services.intelligence.ollama_catalog import get_catalog_service
 
-    asyncio.create_task(scrape_library_background())
+    ctx = copy_request_id_context()
+    async def _wrapped() -> None:
+        restore_request_id_context(ctx)
+        await scrape_library_background()
+    import asyncio
+    asyncio.create_task(_wrapped())
 
     service = get_catalog_service()
     models, status = await service.fetch_catalog(force_refresh=True)

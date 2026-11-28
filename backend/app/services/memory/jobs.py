@@ -9,6 +9,7 @@ from collections.abc import Callable
 
 from sqlalchemy.orm import Session
 
+from backend.app.core.logging import copy_request_id_context, restore_request_id_context
 from backend.app.core.vector_db import get_vector_db
 from backend.app.db.session import SessionLocal
 from backend.app.models.memory.long_term_memory import LongTermMemory
@@ -111,7 +112,11 @@ def start_memory_consolidation_job() -> None:
     """Start the periodic consolidation background task."""
     global _consolidation_task
     if _consolidation_task is None or _consolidation_task.done():
-        _consolidation_task = asyncio.create_task(_periodic_memory_consolidation())
+        ctx = copy_request_id_context()
+        async def _wrapped() -> None:
+            restore_request_id_context(ctx)
+            await _periodic_memory_consolidation()
+        _consolidation_task = asyncio.create_task(_wrapped())
         logger.info(
             "Memory consolidation job started (%ss interval)",
             _CONSOLIDATION_INTERVAL_SECONDS,

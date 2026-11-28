@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 
@@ -14,6 +15,7 @@ from sqlalchemy.orm import Session
 
 from backend.app.agents.run_manager import AgentRunManager
 from backend.app.core.db import get_current_user, get_db
+from backend.app.core.logging import copy_request_id_context, restore_request_id_context
 from backend.app.models.cognition.agent import AgentFeedback, AgentRun, AgentStep
 from backend.app.models.interaction.user import User
 from backend.app.schemas.cognition.agent import (
@@ -75,7 +77,6 @@ async def create_run(
     current_user: User = Depends(get_current_user),
 ):
     """Start an agent run in the background and return immediately."""
-    import asyncio
 
     from backend.app.agents.background import run_agent_background
 
@@ -86,13 +87,18 @@ async def create_run(
     try:
         run = manager.create_run(payload.agent_id, current_user.id, payload.input)
 
+        ctx = copy_request_id_context()
+        async def _wrapped() -> None:
+            restore_request_id_context(ctx)
+            await _run_with_logging()
+
         async def _run_with_logging():
             try:
                 await run_agent_background(run.id, payload.agent_id, current_user.id, payload.input)
             except Exception:
                 logger.error("Background agent run %d failed", run.id, exc_info=True)
 
-        task = asyncio.create_task(_run_with_logging())
+        task = asyncio.create_task(_wrapped())
         task.add_done_callback(
             lambda t: None if not t.exception() else logger.error("Unhandled error in agent task: %s", t.exception())
         )
@@ -170,7 +176,6 @@ async def stream_run_events(
     current_user: User = Depends(get_current_user),
 ):
     """Stream SSE events for an agent run."""
-    import asyncio
 
     from backend.app.agents.background import subscribe, unsubscribe
 

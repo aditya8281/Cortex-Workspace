@@ -7,7 +7,7 @@ import time
 from dataclasses import dataclass
 from enum import Enum, auto
 
-from backend.app.core.logging import get_logger
+from backend.app.core.logging import copy_request_id_context, get_logger, restore_request_id_context
 
 logger = get_logger(__name__)
 
@@ -56,7 +56,11 @@ class SleepManager:
         self._last_activity = time.time()
         if self._state == DaemonState.SLEEPING:
             logger.info("Activity detected — waking daemon")
-            asyncio.create_task(self._wake())
+            ctx = copy_request_id_context()
+            async def _wrapped() -> None:
+                restore_request_id_context(ctx)
+                await self._wake()
+            asyncio.create_task(_wrapped())
 
     @property
     def idle_seconds(self) -> float:
@@ -111,7 +115,11 @@ class SleepManager:
     async def start(self) -> None:
         """Start the idle detection loop."""
         if self._sleep_task is None or self._sleep_task.done():
-            self._sleep_task = asyncio.create_task(self._idle_check_loop())
+            ctx = copy_request_id_context()
+            async def _wrapped() -> None:
+                restore_request_id_context(ctx)
+                await self._idle_check_loop()
+            self._sleep_task = asyncio.create_task(_wrapped())
             logger.debug("Sleep manager idle check started")
 
     async def stop(self) -> None:

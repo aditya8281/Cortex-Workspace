@@ -248,11 +248,12 @@ class FilesystemIndexerService:
     # Internals
     # ------------------------------------------------------------------
 
-    def _index_file(self, user_id: int, filepath: str, commit: bool = True) -> FileIndex | None:
+    def _index_file(self, user_id: int, filepath: str, commit: bool = False) -> FileIndex | None:
         """Index a single file.  Returns *None* if the file is unreadable.
 
         When ``commit`` is False the caller is responsible for committing
-        (used by bulk scans to avoid one commit per file).
+        (used by bulk scans to avoid one commit per file). Default is False
+        to prevent accidental per-file commits.
         """
         try:
             stat_result = os.stat(filepath)
