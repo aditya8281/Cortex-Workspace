@@ -164,6 +164,13 @@ class ChatWindowBudget:
         )
         if preferred is not None and self._messages_tokens([preferred]) <= self.max_input_tokens:
             return [preferred]
+        # Always try to keep the system prompt if possible
+        system_idx = next(
+            (index for index, message in enumerate(fitted) if self._is_protocol_system(message)),
+            None,
+        )
+        if system_idx is not None and self._messages_tokens([fitted[system_idx]]) <= self.max_input_tokens:
+            return [fitted[system_idx]]
         for message in reversed(fitted):
             if self._messages_tokens([message]) <= self.max_input_tokens:
                 return [message]

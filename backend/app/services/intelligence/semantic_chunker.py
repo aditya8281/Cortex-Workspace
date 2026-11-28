@@ -22,7 +22,10 @@ class SemanticChunk:
 
 
 def estimate_tokens(text: str) -> int:
-    return max(1, len(text) // 4)
+    """Approximate token count from text length (uses tiktoken when available)."""
+    from backend.app.agents.token_counter import count_tokens
+
+    return count_tokens(text)
 
 
 class SemanticChunker:

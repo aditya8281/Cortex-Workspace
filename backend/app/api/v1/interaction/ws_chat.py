@@ -16,7 +16,7 @@ logger = logging.getLogger(__name__)
 # Max message size: 64KB (prevents OOM from large frames)
 MAX_WS_MESSAGE_SIZE = 64 * 1024
 
-router = APIRouter()
+router = APIRouter(tags=["interaction-websocket"])
 
 
 @router.websocket("/ws/chat")
@@ -60,6 +60,17 @@ async def chat_ws(ws: WebSocket, token: str = Query(None)):
             try:
                 msg = json.loads(raw)
             except json.JSONDecodeError:
+                continue
+
+            # Rate limit check
+            allowed, remaining = await manager.check_rate_limit(uid)
+            if not allowed:
+                await manager.send(ws, {
+                    "type": "error",
+                    "code": "rate_limited",
+                    "message": "Too many messages. Please slow down.",
+                    "retry_after_seconds": 60,
+                })
                 continue
 
             action = msg.get("action")

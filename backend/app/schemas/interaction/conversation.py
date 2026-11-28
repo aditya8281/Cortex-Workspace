@@ -15,6 +15,10 @@ class SendMessageRequest(BaseModel):
     model: str | None = None
 
 
+class UpdateConversationRequest(BaseModel):
+    title: str = Field(..., min_length=1, max_length=200)
+
+
 class ConversationMessageResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

@@ -18,12 +18,16 @@ import logging
 import time
 from dataclasses import dataclass, field
 
+from backend.app.core.config import settings
+
 logger = logging.getLogger(__name__)
 
-# Maximum chunks retained in buffer before oldest are dropped
-_MAX_BUFFER_SIZE = 4096
+# Maximum chunks retained in buffer before oldest are dropped (configurable)
+_MAX_BUFFER_SIZE = settings.STREAM_BUFFER_MAX_SIZE
 # How long (seconds) a completed buffer stays available for reconnection
 _BUFFER_TTL = 600  # 10 minutes
+# How often to run garbage collection (seconds)
+_GC_INTERVAL = 60  # 1 minute
 
 
 @dataclass
@@ -42,6 +46,7 @@ class StreamBuffer:
     final_data: dict | None = None  # The 'done' event payload
     error: str | None = None
     created_at: float = field(default_factory=time.time)
+    last_activity_at: float = field(default_factory=time.time)
 
     # Catch-up: every SSE event string ever pushed (sentinel excluded)
     _history: list[str] = field(default_factory=list)
@@ -49,6 +54,10 @@ class StreamBuffer:
     def push(self, data: str) -> None:
         """Push an SSE event string into the buffer (non-blocking drop if full)."""
         self._history.append(data)
+        # Trim history to prevent unbounded growth - keep at most 2x buffer size
+        if len(self._history) > _MAX_BUFFER_SIZE * 2:
+            self._history = self._history[-_MAX_BUFFER_SIZE:]
+
         try:
             self.queue.put_nowait(data)
         except asyncio.QueueFull:
@@ -61,6 +70,8 @@ class StreamBuffer:
                 self.queue.put_nowait(data)
             except asyncio.QueueFull:
                 pass
+        # Update last activity time for TTL tracking
+        self.last_activity_at = time.time()
 
     def mark_done(self, final_data: dict | None = None, error: str | None = None) -> None:
         """Mark generation as complete. Pushes a sentinel for consumers."""
@@ -90,6 +101,7 @@ class StreamBuffer:
         """Read next chunk from buffer. Returns None when done and buffer empty."""
         try:
             chunk = await asyncio.wait_for(self.queue.get(), timeout=timeout)
+            self.last_activity_at = time.time()
             return chunk
         except asyncio.TimeoutError:
             if self.done:
@@ -97,8 +109,14 @@ class StreamBuffer:
             return ""  # Keep-alive
 
     def is_stale(self) -> bool:
-        """Check if this buffer is old enough to garbage collect."""
-        return time.time() - self.created_at > _BUFFER_TTL
+        """Check if this buffer is old enough to garbage collect.
+
+        Only completed buffers are subject to TTL expiration.
+        Active buffers are kept alive regardless of age.
+        """
+        if not self.done:
+            return False
+        return time.time() - self.last_activity_at > _BUFFER_TTL
 
 
 class StreamManager:
@@ -110,6 +128,35 @@ class StreamManager:
         self._tasks: dict[int, asyncio.Task] = {}
         # Approval queues: conversation_id → {call_id: asyncio.Future[bool]}
         self._approval_queues: dict[int, dict[str, asyncio.Future[bool]]] = {}
+        # Periodic GC task
+        self._gc_task: asyncio.Task | None = None
+
+    async def start_gc(self) -> None:
+        """Start the periodic garbage collection task."""
+        if self._gc_task is None or self._gc_task.done():
+            self._gc_task = asyncio.create_task(self._gc_loop())
+
+    async def stop_gc(self) -> None:
+        """Stop the periodic garbage collection task."""
+        if self._gc_task and not self._gc_task.done():
+            self._gc_task.cancel()
+            try:
+                await self._gc_task
+            except asyncio.CancelledError:
+                pass
+
+    async def _gc_loop(self) -> None:
+        """Periodically run garbage collection."""
+        while True:
+            try:
+                await asyncio.sleep(_GC_INTERVAL)
+                removed = self.gc()
+                if removed:
+                    logger.debug("StreamManager GC removed %d stale buffers", removed)
+            except asyncio.CancelledError:
+                break
+            except Exception as e:
+                logger.warning("StreamManager GC error: %s", e)
 
     def get_or_create_buffer(self, conversation_id: int) -> StreamBuffer:
         """Get existing buffer or create a new one."""

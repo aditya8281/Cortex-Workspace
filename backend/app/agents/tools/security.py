@@ -213,13 +213,18 @@ def has_blocked_command(command: str) -> str | None:
 
 def _resolve_workspace_root(workspace_root: str | None = None) -> str | None:
     """Resolve the agent workspace root from multiple sources (config > env > default)."""
+    from backend.app.agents.tools.context import get_agent_workspace_root
     from backend.app.core.config import settings
 
-    # Priority: explicit arg → config → AGENT_WORKSPACE env → CORTEX_ROOT env → default
+    # Priority: explicit arg → config → context variable → AGENT_WORKSPACE env → CORTEX_ROOT env → default
     if workspace_root:
         return workspace_root
     if settings.AGENT_WORKSPACE_ROOT:
         return settings.AGENT_WORKSPACE_ROOT
+    # Check context variable (set per-request to avoid race conditions)
+    ctx_root = get_agent_workspace_root()
+    if ctx_root:
+        return ctx_root
     env_root = os.environ.get("AGENT_WORKSPACE")
     if env_root:
         return env_root

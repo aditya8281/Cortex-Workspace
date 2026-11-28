@@ -301,3 +301,43 @@ def _reset_tool_registry():
     # Restore original state
     _TOOL_REGISTRY._tools.clear()
     _TOOL_REGISTRY._tools.update(original_tools)
+
+
+@pytest.fixture(autouse=True)
+def _reset_stream_manager():
+    """Reset the stream manager between tests to ensure isolation."""
+    from backend.app.services.interaction.stream_manager import stream_manager
+    # Clear all buffers and tasks
+    stream_manager._buffers.clear()
+    for task in stream_manager._tasks.values():
+        if not task.done():
+            task.cancel()
+    stream_manager._tasks.clear()
+    stream_manager._approval_queues.clear()
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _reset_llm_manager():
+    """Reset the LLM manager between tests to ensure isolation."""
+    from backend.app.services.intelligence.llm.manager import llm_manager
+    # Reset providers and state
+    llm_manager._providers.clear()
+    llm_manager._active = None
+    llm_manager._total_prompt_tokens = 0
+    llm_manager._total_completion_tokens = 0
+    llm_manager._total_requests = 0
+    llm_manager._total_errors = 0
+    if llm_manager._health_check_task:
+        llm_manager._health_check_task.cancel()
+        llm_manager._health_check_task = None
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _reset_event_bus():
+    """Reset the event bus between tests to ensure isolation."""
+    from backend.app.core.event_bus import event_bus
+    # Clear all handlers
+    event_bus._handlers.clear()
+    yield

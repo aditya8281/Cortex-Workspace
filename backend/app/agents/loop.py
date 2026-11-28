@@ -24,8 +24,10 @@ Usage:
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import re
+import time
 from collections.abc import AsyncGenerator
 from typing import Any
 
@@ -96,6 +98,8 @@ async def _unload_model(model_name: str) -> None:
     if not full_name:
         return
 
+    mode_label = "pressure" if settings.VRAM_MANAGEMENT == "pressure" else "always"
+
     try:
         proc = await asyncio.create_subprocess_exec(
             "ollama",
@@ -105,8 +109,24 @@ async def _unload_model(model_name: str) -> None:
             stderr=asyncio.subprocess.DEVNULL,
         )
         await asyncio.wait_for(proc.wait(), timeout=5)
-        mode_label = "pressure" if settings.VRAM_MANAGEMENT == "pressure" else "always"
-        logger.info("VRAM cleanup (%s): stopped model %s", mode_label, full_name)
+        # Verify the model was actually stopped by checking if it's still running
+        try:
+            check_proc = await asyncio.create_subprocess_exec(
+                "ollama",
+                "ps",
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.DEVNULL,
+            )
+            if check_proc.stdout is not None:
+                stdout_bytes = await asyncio.wait_for(check_proc.stdout.read(), timeout=3)
+                running_models = stdout_bytes.decode("utf-8", errors="replace")
+                if full_name in running_models:
+                    logger.warning("VRAM cleanup (%s): model %s may still be running after stop", mode_label, full_name)
+                else:
+                    logger.info("VRAM cleanup (%s): confirmed model %s stopped", mode_label, full_name)
+        except Exception:
+            # If verification fails, just log that we attempted stop
+            logger.info("VRAM cleanup (%s): attempted stop for model %s", mode_label, full_name)
     except (asyncio.TimeoutError, FileNotFoundError, ProcessLookupError, PermissionError, OSError) as exc:
         logger.debug("VRAM cleanup skipped for %s: %s", full_name, exc)
 
@@ -115,12 +135,14 @@ async def _unload_model(model_name: str) -> None:
 from backend.app.core.config import settings
 
 MAX_ITERATIONS = settings.AGENT_MAX_ITERATIONS
+MAX_DURATION_SECONDS = settings.AGENT_MAX_DURATION_SECONDS
 COMPACTION_THRESHOLD = settings.AGENT_COMPACTION_THRESHOLD
 DEFAULT_CONTEXT_WINDOW = settings.AGENT_DEFAULT_CONTEXT_WINDOW
 _SYSTEM_PROMPT = settings.AGENT_PROTOCOL_PROMPT  # fallback if protocol unavailable
 
 # Hard safety limits (cannot be exceeded by config)
 MAX_TOTAL_TOOL_CALLS = 100  # Absolute cap on tool calls per agent run
+MAX_TOOL_CALLS_PER_ITERATION = 10  # Max tool calls in a single iteration
 MAX_COMPACTION_RETRIES = 2  # Max compactions per run before truncating instead
 
 
@@ -214,6 +236,7 @@ async def agent_loop(
     tool_calls_summary: list[dict[str, Any]] = []
     total_tool_calls = 0  # Track total tool calls across all iterations
     compaction_retries = 0  # Track compaction attempts to prevent infinite recursion
+    start_time = time.monotonic()
 
     # 5. Main streaming loop
     while iteration < max_iterations:
@@ -222,6 +245,12 @@ async def agent_loop(
         # Safety check: hard cap on total tool calls
         if total_tool_calls >= MAX_TOTAL_TOOL_CALLS:
             yield Thinking(text=f"Reached maximum tool calls ({MAX_TOTAL_TOOL_CALLS}) — forcing answer")
+            break
+
+        # Safety check: hard cap on wall-clock duration
+        elapsed = time.monotonic() - start_time
+        if elapsed >= MAX_DURATION_SECONDS:
+            yield Thinking(text=f"Reached maximum duration ({MAX_DURATION_SECONDS}s) — forcing answer")
             break
 
         # Check stall detection
@@ -301,7 +330,19 @@ async def agent_loop(
                     # has context of what the model was thinking.
                     history.append({"role": "assistant", "content": user_visible})
 
+                # Per-iteration tool call limit
+                iteration_tool_calls = 0
                 for tc in tool_calls:
+                    if iteration_tool_calls >= MAX_TOOL_CALLS_PER_ITERATION:
+                        logger.warning(
+                            "Reached maximum tool calls per iteration (%d) at iteration %d",
+                            MAX_TOOL_CALLS_PER_ITERATION,
+                            iteration,
+                        )
+                        yield Thinking(text=f"Reached maximum tool calls per iteration ({MAX_TOOL_CALLS_PER_ITERATION}) — forcing answer")
+                        break
+                    iteration_tool_calls += 1
+
                     tool_name = tc["name"]
                     tool_args = tc.get("args", {})
 
@@ -476,6 +517,36 @@ def _coerce_args(args: dict[str, str], schema: dict) -> dict[str, Any]:
                     # Delegate to workspace security check (will be done by tool)
                     pass
                 coerced[key] = val
+            elif ptype == "array":
+                # Try to parse as JSON array
+                try:
+                    parsed = json.loads(val)
+                    if not isinstance(parsed, list):
+                        raise ValueError(f"Argument {key} is not a valid JSON array")
+                    # Validate array length if specified
+                    max_items = prop.get("maxItems")
+                    if max_items is not None and len(parsed) > max_items:
+                        raise ValueError(f"Argument {key} exceeds maxItems {max_items}")
+                    min_items = prop.get("minItems")
+                    if min_items is not None and len(parsed) < min_items:
+                        raise ValueError(f"Argument {key} below minItems {min_items}")
+                    coerced[key] = parsed
+                except json.JSONDecodeError:
+                    raise ValueError(f"Argument {key} is not a valid JSON array")
+            elif ptype == "object":
+                # Try to parse as JSON object
+                try:
+                    parsed = json.loads(val)
+                    if not isinstance(parsed, dict):
+                        raise ValueError(f"Argument {key} is not a valid JSON object")
+                    # Validate required properties
+                    required = prop.get("required", [])
+                    for req_key in required:
+                        if req_key not in parsed:
+                            raise ValueError(f"Argument {key} missing required property '{req_key}'")
+                    coerced[key] = parsed
+                except json.JSONDecodeError:
+                    raise ValueError(f"Argument {key} is not a valid JSON object")
             else:
                 coerced[key] = val
         return coerced

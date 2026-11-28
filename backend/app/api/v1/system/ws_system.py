@@ -14,7 +14,7 @@ from backend.app.core.system_info import get_disk_info, get_gpu_info, get_ram_in
 from backend.app.core.websocket import manager
 
 logger = logging.getLogger(__name__)
-router = APIRouter()
+router = APIRouter(tags=["system-websocket"])
 
 
 def collect_metrics() -> dict:

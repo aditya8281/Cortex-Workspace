@@ -11,7 +11,7 @@ from backend.app.core.db import verify_ws_token
 from backend.app.core.websocket import manager
 from backend.app.services.download.downloader import DownloadStatus, download_manager
 
-router = APIRouter()
+router = APIRouter(tags=["interaction-websocket"])
 
 logger = logging.getLogger(__name__)
 

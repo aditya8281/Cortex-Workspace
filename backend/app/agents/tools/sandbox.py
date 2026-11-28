@@ -1,11 +1,13 @@
 """Tool execution sandbox — P05 Task 5.
 
-Enforces resource limits (timeout, output size) on tool execution.
+Enforces resource limits (timeout, output size, CPU, memory) on tool execution.
 """
 
 from __future__ import annotations
 
 import asyncio
+import resource
+import signal
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -19,6 +21,12 @@ class SandboxConfig:
     timeout_seconds: int = 30
     max_output_bytes: int = 100_000
     max_retries: int = 0
+
+    # Resource limits (applied to child processes)
+    max_cpu_seconds: int = 30       # CPU time limit in seconds
+    max_memory_mb: int = 256        # Memory limit in MB
+    max_processes: int = 50         # Max number of processes
+    max_file_size_mb: int = 100     # Max file size created
 
 
 @dataclass
@@ -35,10 +43,46 @@ class SandboxResult:
 
 # Per-tool sandbox configs for tools that need special limits
 TOOL_SANDBOX_CONFIGS: dict[str, SandboxConfig] = {
-    "execute_command": SandboxConfig(timeout_seconds=60, max_output_bytes=200_000),
+    "execute_command": SandboxConfig(
+        timeout_seconds=60,
+        max_output_bytes=200_000,
+        max_cpu_seconds=30,
+        max_memory_mb=256,
+    ),
     "web_fetch": SandboxConfig(timeout_seconds=15),
     "read_file": SandboxConfig(timeout_seconds=10),
 }
+
+
+def _make_preexec_fn(config: SandboxConfig) -> Callable[[], None]:
+    """Create a preexec_fn that sets resource limits in the child process.
+
+    This function runs in the child process after fork() but before exec().
+    """
+    def _set_limits() -> None:
+        # CPU time limit (seconds)
+        if config.max_cpu_seconds > 0:
+            resource.setrlimit(resource.RLIMIT_CPU, (config.max_cpu_seconds, config.max_cpu_seconds + 1))
+
+        # Memory limit (address space) - in bytes
+        if config.max_memory_mb > 0:
+            max_mem = config.max_memory_mb * 1024 * 1024
+            resource.setrlimit(resource.RLIMIT_AS, (max_mem, max_mem))
+
+        # Max processes
+        if config.max_processes > 0:
+            resource.setrlimit(resource.RLIMIT_NPROC, (config.max_processes, config.max_processes))
+
+        # File size limit
+        if config.max_file_size_mb > 0:
+            max_fs = config.max_file_size_mb * 1024 * 1024
+            resource.setrlimit(resource.RLIMIT_FSIZE, (max_fs, max_fs))
+
+        # Reset signal handlers to default
+        signal.signal(signal.SIGINT, signal.SIG_DFL)
+        signal.signal(signal.SIGTERM, signal.SIG_DFL)
+
+    return _set_limits
 
 
 @dataclass
@@ -67,8 +111,8 @@ class ToolSandbox:
 
             duration_ms = (time.monotonic() - start) * 1000
 
-            # Convert result to string and check truncation
-            result_str = str(result)
+            # Handle None result (convert to empty string like original)
+            result_str = "" if result is None else str(result)
             truncated = False
             if len(result_str.encode("utf-8")) > config.max_output_bytes:
                 # Truncate to max_output_bytes
@@ -138,3 +182,15 @@ class ToolSandbox:
                 "avg_ms": stats["total_ms"] / executions if executions > 0 else 0.0,
             }
         return result
+
+
+# Module-level singleton
+_tool_sandbox: ToolSandbox | None = None
+
+
+def get_tool_sandbox() -> ToolSandbox:
+    """Get the global tool sandbox singleton."""
+    global _tool_sandbox
+    if _tool_sandbox is None:
+        _tool_sandbox = ToolSandbox()
+    return _tool_sandbox

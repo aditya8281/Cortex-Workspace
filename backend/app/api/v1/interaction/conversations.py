@@ -192,7 +192,8 @@ _MAX_CHAT_TOOL_ITERATIONS: int = settings.CHAT_MAX_TOOL_ITERATIONS
 # Characters of model output held back while streaming so a "TOOL_CALL:"
 # directive split across chunk boundaries is still detected. Must exceed
 # the longest "TOOL_CALL: <tool_name>" prefix.
-_TOOL_CALL_HOLD: int = 64
+# Increased to 256 to handle longer tool names and complex arguments.
+_TOOL_CALL_HOLD: int = 256
 
 
 async def _generate_response_task(
@@ -390,10 +391,9 @@ async def _generate_response_task_impl(
         db.rollback()
 
     if user_message_persisted:
-        learner_db: Session | None = None
+        # Use the same db session for preference learning to maintain transaction consistency
         try:
-            learner_db = SessionLocal()
-            PreferenceLearner(learner_db).learn(
+            PreferenceLearner(db).learn(
                 user_id,
                 user_content,
                 source="conversation",
@@ -406,27 +406,16 @@ async def _generate_response_task_impl(
                 exc,
                 exc_info=True,
             )
-            if learner_db is not None:
-                try:
-                    learner_db.rollback()
-                except Exception as rollback_exc:
-                    logger.debug(
-                        "Inline preference learning rollback failed for user %d: %s",
-                        user_id,
-                        rollback_exc,
-                        exc_info=True,
-                    )
-        finally:
-            if learner_db is not None:
-                try:
-                    learner_db.close()
-                except Exception as close_exc:
-                    logger.debug(
-                        "Inline preference learning session close failed for user %d: %s",
-                        user_id,
-                        close_exc,
-                        exc_info=True,
-                    )
+            # Rollback only the preference learning changes, not the main transaction
+            try:
+                db.rollback()
+            except Exception as rollback_exc:
+                logger.debug(
+                    "Inline preference learning rollback failed for user %d: %s",
+                    user_id,
+                    rollback_exc,
+                    exc_info=True,
+                )
 
     # Build one protocol-owned context prompt. Providers open their own sessions.
     from backend.app.services.interaction.chat_window import ChatWindowBudget
@@ -575,7 +564,7 @@ async def _generate_response_task_impl(
                         content += before
                         streamed_visible += before
                         buffer.push(f"data: {json.dumps({'type': 'chunk', 'content': before})}\n\n")
-                    after_start = text[think_start + 7 :]
+                    after_start = text[think_start + 8 :]
                     close_idx = after_start.find("</think>")
                     if close_idx != -1:
                         think_text = after_start[:close_idx]
@@ -833,8 +822,15 @@ async def _generate_response_task_impl(
                     except Exception as exc:
                         tool_result = f"Tool '{tool_name}' execution error: {exc}"
 
+                    # Truncate tool result for SSE stream but keep full result for LLM context
+                    # Use a larger limit (2000 chars) and smart truncation with ellipsis
+                    TOOL_RESULT_SSE_LIMIT = 2000
+                    sse_result = tool_result
+                    if len(tool_result) > TOOL_RESULT_SSE_LIMIT:
+                        half = TOOL_RESULT_SSE_LIMIT // 2
+                        sse_result = tool_result[:half] + "\n...[truncated]...\n" + tool_result[-half:]
                     buffer.push(
-                        f"data: {json.dumps({'type': 'tool_result', 'tool': tool_name, 'result': tool_result[:500]})}\n\n"
+                        f"data: {json.dumps({'type': 'tool_result', 'tool': tool_name, 'result': sse_result})}\n\n"
                     )
                     llm_messages.append(
                         chat_budget.tool_result_message(
@@ -881,22 +877,22 @@ async def _generate_response_task_impl(
                     break
 
                 # ── Compact tool results to prevent context overflow ──
-                # When llm_messages exceeds 15 entries, prune old TOOL RESULT
-                # messages but keep the last 3 and all non-tool messages.
-                if len(llm_messages) > 15 and total_tool_calls >= 3:
+                # When llm_messages exceeds 25 entries, prune old TOOL RESULT
+                # messages but keep the last 5 and all non-tool messages.
+                if len(llm_messages) > 25 and total_tool_calls >= 3:
                     kept: list[LLMMessage] = []
                     tool_result_count = 0
                     for _msg in reversed(llm_messages):
                         content = getattr(_msg, "content", "") or ""
                         if "TOOL RESULT" in content:
-                            if tool_result_count >= 3:
+                            if tool_result_count >= 5:
                                 continue
                             tool_result_count += 1
                         kept.append(_msg)
                     kept.reverse()
                     llm_messages = kept
                     logger.info(
-                        "Compacted llm_messages from %d to %d (tool results capped at 3)",
+                        "Compacted llm_messages from %d to %d (tool results capped at 5)",
                         len(llm_messages) + (len(kept) - len(llm_messages)),
                         len(kept),
                     )
@@ -933,6 +929,13 @@ async def _generate_response_task_impl(
         full_response = error_msg
         response_tokens = estimate_tokens(error_msg)
         buffer.push(f"data: {json.dumps({'type': 'chunk', 'content': error_msg, 'tokens': response_tokens})}\n\n")
+    finally:
+        # Ensure the main database session is always closed
+        try:
+            db.close()
+        except Exception:
+            pass
+        stream_manager.gc()
 
     # ALWAYS write assistant message to DB
     assistant_persisted = False
@@ -985,12 +988,7 @@ async def _generate_response_task_impl(
                 exc,
             )
 
-    try:
-        db.close()
-    except Exception:
-        pass
-
-    stream_manager.gc()
+        stream_manager.gc()
 
 
 # ── Streaming Chat Endpoints ────────────────────────────────────────
@@ -1100,8 +1098,11 @@ async def stream_conversation(
                 return
             # Live: read new events as they arrive
             empty_streak = 0
+            # Use shorter read timeout (10s) with fewer empty reads (3) = 30s total timeout
+            SSE_READ_TIMEOUT = 10.0
+            SSE_MAX_EMPTY_READS = 3
             while True:
-                chunk = await buffer.read(timeout=30.0)
+                chunk = await buffer.read(timeout=SSE_READ_TIMEOUT)
                 if chunk is None:
                     # Generation complete and buffer drained
                     if buffer.final_data:
@@ -1112,7 +1113,7 @@ async def stream_conversation(
                     yield chunk
                 else:
                     empty_streak += 1
-                    if empty_streak >= 5:
+                    if empty_streak >= SSE_MAX_EMPTY_READS:
                         logger.warning("SSE stream timeout for conversation %d", conversation_id)
                         if not buffer.done:
                             buffer.mark_done(error="Stream timeout")

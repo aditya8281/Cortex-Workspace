@@ -234,6 +234,12 @@ async def lifespan(app: FastAPI):
         await download_manager.start()
         logger.info("Download manager started")
 
+        # Start stream manager periodic garbage collection
+        from backend.app.services.interaction.stream_manager import _GC_INTERVAL, stream_manager
+
+        await stream_manager.start_gc()
+        logger.info("Stream manager GC started (interval=%ss)", _GC_INTERVAL)
+
         try:
             from backend.app.db.session import SessionLocal as _SyncSession
             from backend.app.models.integration.sync_state import SyncState as _SyncState
@@ -435,6 +441,15 @@ async def lifespan(app: FastAPI):
         logger.info("Download manager stopped")
     except Exception:
         logger.debug("Download manager stop skipped (test mode)")
+
+    # Stop stream manager periodic garbage collection
+    try:
+        from backend.app.services.interaction.stream_manager import stream_manager
+
+        await stream_manager.stop_gc()
+        logger.info("Stream manager GC stopped")
+    except Exception:
+        logger.debug("Stream manager GC stop skipped (test mode)")
 
     try:
         from backend.app.services.awareness.file_watcher import get_file_watcher_v2

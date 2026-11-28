@@ -52,8 +52,16 @@ class LLMProvider(ABC):
 
 @dataclass
 class LLMMessage:
-    role: str  # "system", "user", "assistant"
+    """A single message in an LLM conversation.
+
+    Attributes:
+        role: The role of the message sender. One of "system", "user", "assistant", or "tool".
+        content: The text content of the message. For tool messages, this contains the tool result.
+        name: Optional name of the tool when role is "tool".
+    """
+    role: str  # "system", "user", "assistant", "tool"
     content: str
+    name: str | None = None
 
 
 @dataclass

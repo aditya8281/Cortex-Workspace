@@ -27,7 +27,7 @@ logger = logging.getLogger(__name__)
 # Max message size: 64KB (prevents OOM from large frames)
 MAX_WS_MESSAGE_SIZE = 64 * 1024
 
-router = APIRouter()
+router = APIRouter(tags=["demo-websocket"])
 
 
 @router.websocket("/ws/demo")
@@ -54,6 +54,18 @@ async def websocket_demo(ws: WebSocket) -> None:
                 await ws.close(code=1009, reason="Message too large")
                 return
             msg: dict[str, Any] = json.loads(raw)
+
+            # Rate limit check (demo uses user_id=0 for unauthenticated demo)
+            allowed, remaining = await manager.check_rate_limit(0)
+            if not allowed:
+                await manager.send(ws, {
+                    "type": "error",
+                    "code": "rate_limited",
+                    "message": "Too many messages. Please slow down.",
+                    "retry_after_seconds": 60,
+                })
+                continue
+
             action = msg.get("action", "echo")
 
             if action == "echo":

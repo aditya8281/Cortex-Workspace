@@ -196,6 +196,9 @@ class Settings(BaseSettings):
     AGENT_MAX_ITERATIONS: int = Field(
         default=25, description="Safety valve — max loop iterations before forcing answer"
     )
+    AGENT_MAX_DURATION_SECONDS: int = Field(
+        default=300, description="Safety valve — max wall-clock seconds for agent loop before forcing answer"
+    )
     AGENT_COMPACTION_THRESHOLD: float = Field(
         default=0.85, description="Fraction of context window that triggers compaction"
     )
@@ -208,6 +211,9 @@ class Settings(BaseSettings):
 
     # ── Chat / Tool Configuration ────────────────────────────────────
     CHAT_MAX_TOOL_ITERATIONS: int = Field(default=8, description="Max tool-calling iterations per chat turn")
+    STREAM_BUFFER_MAX_SIZE: int = Field(default=8192, description="Max SSE events buffered per conversation (higher = more memory, less dropped events)")
+    WS_MAX_CONNECTIONS_PER_CHANNEL: int = Field(default=100, description="Max WebSocket connections per channel")
+    WS_MAX_CONNECTIONS_PER_USER: int = Field(default=10, description="Max WebSocket connections per user")
     CHAT_TOOL_RESULT_MAX_TOKENS: int = Field(
         default=500,
         description="Maximum tokens in one tool-result message sent to the LLM",

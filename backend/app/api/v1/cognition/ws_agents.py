@@ -12,7 +12,7 @@ from backend.app.core.websocket import manager
 from backend.app.db.session import SessionLocal
 from backend.app.models.cognition.agent import AgentRun, AgentStep
 
-router = APIRouter()
+router = APIRouter(tags=["cognition-websocket"])
 
 
 def _fetch_agent_runs(user_id: str) -> dict:

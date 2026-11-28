@@ -12,7 +12,7 @@ from backend.app.core.websocket import manager
 from backend.app.db.session import SessionLocal
 from backend.app.models.interaction.notification import Notification
 
-router = APIRouter()
+router = APIRouter(tags=["interaction-websocket"])
 
 
 def _fetch_notifications(user_id: str) -> dict:

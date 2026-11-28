@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from backend.app.agents.security import wrap_external_content
+from backend.app.agents.tools.context import get_agent_workspace_root
 from backend.app.agents.tools.registry import tool
 from backend.app.agents.tools.security import (
     BLOCKED_URL_SCHEMES,
@@ -21,20 +22,13 @@ from backend.app.agents.tools.security import (
     has_blocked_command,
     is_private_url,
 )
+from backend.app.core.config import settings
 
 # Re-export with legacy names for backward compat during V1 Phase-2 transition.
 # After executor.py is replaced by the streaming loop, remove these aliases.
 _is_private_url = is_private_url
 
 logger = logging.getLogger(__name__)
-
-_DEFAULT_WORKSPACE = os.path.join(os.path.expanduser("~"), ".cortex-agent-workspace")
-from backend.app.core.config import settings
-
-AGENT_WORKSPACE = settings.AGENT_WORKSPACE_ROOT or os.environ.get(
-    "AGENT_WORKSPACE",
-    os.environ.get("CORTEX_ROOT", _DEFAULT_WORKSPACE),
-)
 
 
 class UserInputRequired(Exception):
@@ -87,7 +81,7 @@ async def exec_command(command: str) -> str:
     except ValueError:
         return f"Error: malformed quoting in command — {command}"
 
-    workspace = Path(AGENT_WORKSPACE).resolve()
+    workspace = Path(get_agent_workspace_root()).resolve()
     workspace.mkdir(parents=True, exist_ok=True)
 
     proc = await asyncio.create_subprocess_exec(
@@ -118,6 +112,7 @@ async def git_log(count: int = 10) -> str:
         count: Number of recent commits to show
     """
     try:
+        workspace = Path(get_agent_workspace_root()).resolve()
         proc = await asyncio.create_subprocess_exec(
             "git",
             "log",
@@ -125,6 +120,7 @@ async def git_log(count: int = 10) -> str:
             f"-{count}",
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
+            cwd=str(workspace),
         )
         stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=10)
         output = stdout.decode("utf-8", errors="replace")
@@ -150,10 +146,12 @@ async def git_diff(file_path: str | None = None) -> str:
         args = ["git", "diff"]
         if file_path:
             args.append(file_path)
+        workspace = Path(get_agent_workspace_root()).resolve()
         proc = await asyncio.create_subprocess_exec(
             *args,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
+            cwd=str(workspace),
         )
         stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=10)
         output = stdout.decode("utf-8", errors="replace")
@@ -432,12 +430,14 @@ async def grep_files(pattern: str, path: str = ".", max_results: int = 50, max_f
 async def git_status() -> str:
     """Show the git working tree status (modified, staged, untracked files)."""
     try:
+        workspace = Path(get_agent_workspace_root()).resolve()
         proc = await asyncio.create_subprocess_exec(
             "git",
             "status",
             "--short",
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
+            cwd=str(workspace),
         )
         stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=10)
         output = stdout.decode("utf-8", errors="replace")
@@ -460,6 +460,7 @@ async def git_show(ref: str = "HEAD") -> str:
         ref: Git reference (commit hash, branch, tag). Default: HEAD
     """
     try:
+        workspace = Path(get_agent_workspace_root()).resolve()
         proc = await asyncio.create_subprocess_exec(
             "git",
             "show",
@@ -469,6 +470,7 @@ async def git_show(ref: str = "HEAD") -> str:
             "--",
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
+            cwd=str(workspace),
         )
         stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=10)
         output = stdout.decode("utf-8", errors="replace")
@@ -522,6 +524,7 @@ async def list_available_tools() -> str:
 async def get_repo_info() -> str:
     """Get information about the current git repository: name, branch, remote URL."""
     try:
+        workspace = Path(get_agent_workspace_root()).resolve()
         # Get repo root
         proc_root = await asyncio.create_subprocess_exec(
             "git",
@@ -529,6 +532,7 @@ async def get_repo_info() -> str:
             "--show-toplevel",
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
+            cwd=str(workspace),
         )
         stdout_root, _ = await asyncio.wait_for(proc_root.communicate(), timeout=5)
         root = stdout_root.decode("utf-8", errors="replace").strip()
@@ -542,6 +546,7 @@ async def get_repo_info() -> str:
             "--show-current",
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
+            cwd=str(workspace),
         )
         stdout_branch, _ = await asyncio.wait_for(proc_branch.communicate(), timeout=5)
         branch = stdout_branch.decode("utf-8", errors="replace").strip() or "(detached HEAD)"
@@ -554,6 +559,7 @@ async def get_repo_info() -> str:
             "origin",
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
+            cwd=str(workspace),
         )
         stdout_remote, _ = await asyncio.wait_for(proc_remote.communicate(), timeout=5)
         remote = (

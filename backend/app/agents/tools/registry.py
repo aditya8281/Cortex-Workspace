@@ -20,6 +20,10 @@ from dataclasses import dataclass, field
 from functools import wraps
 from typing import Any
 
+from backend.app.agents.tools.context import (
+    agent_workspace_root,
+)
+from backend.app.agents.tools.sandbox import get_tool_sandbox
 from backend.app.agents.tools.schemas import generate_schema
 from backend.app.core.config import settings
 
@@ -77,21 +81,43 @@ class ToolRegistry:
             filtered = list(matched)
         return [t.schema for t in filtered if t.schema]
 
-    async def execute(self, name: str, **kwargs: Any) -> str:
+    async def execute(self, name: str, *, workspace_root: str | None = None, **kwargs: Any) -> str:
         """Execute a registered tool by name, returning its result as a string.
 
         Handles both sync and async tool handlers automatically.
         Raises ValueError if the tool is not found.
+
+        Args:
+            name: Tool name to execute.
+            workspace_root: Optional workspace root for this execution.
+                If provided, sets the per-request workspace context.
+            **kwargs: Tool arguments.
         """
         tool = self.get(name)
         if not tool:
             raise ValueError(f"Unknown tool: {name}")
 
-        handler = tool.handler
-        if inspect.iscoroutinefunction(handler):
-            result = await handler(**kwargs)
-        else:
-            result = handler(**kwargs)
+        # Get sandbox for resource-limited execution
+        sandbox = get_tool_sandbox()
+
+        # Set workspace context for this execution
+        token = agent_workspace_root.set(workspace_root) if workspace_root is not None else None
+        try:
+            handler = tool.handler
+            sandbox_result = await sandbox.execute(
+                tool_name=name,
+                handler=handler,
+                args=kwargs,
+            )
+            if not sandbox_result.success:
+                error_msg = sandbox_result.error or "Tool execution failed"
+                if sandbox_result.timed_out:
+                    error_msg = f"Tool timed out: {error_msg}"
+                raise RuntimeError(f"Tool '{name}' failed: {error_msg}")
+            result = sandbox_result.result
+        finally:
+            if token is not None:
+                agent_workspace_root.reset(token)
 
         # Coerce result to string for consistent LLM context injection
         if result is None:
