@@ -12,6 +12,7 @@ export type {
   HardwareInfo,
   ModelComparison,
   ModelRecommendation,
+  FamilySummary,
 } from "@/features/developer/api";
 export type {
   InstalledModel,

@@ -1,0 +1,22 @@
+[
+  {
+    "name": "cortex_access",
+    "value": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMzMiLCJqdGkiOiJlOWE2OWVmNC01OTc0LTQ5MTAtYjFhMi01MzRhNWQ4MzFhZjciLCJleHAiOjE3OTU5MTgwODJ9.fhoQHxZN65AWGZitaWr9PjkTDcX2bubkdxe--a5dunY",
+    "domain": "localhost",
+    "path": "/",
+    "expires": 1795918082.433,
+    "httpOnly": true,
+    "secure": false,
+    "sameSite": "Lax"
+  },
+  {
+    "name": "cortex_refresh",
+    "value": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMzMiLCJqdGkiOiI3ODJhYzJmMS00ODUxLTRlNjAtYWM4NS1mM2ZkNzRiNTQzMTYiLCJleHAiOjE3OTY1MjEwODJ9.XQtxZojyUDNVaiF_svpjWeEJdWNQA2nZm02xzq4CkNA",
+    "domain": "localhost",
+    "path": "/",
+    "expires": 1796521082.433,
+    "httpOnly": true,
+    "secure": false,
+    "sameSite": "Lax"
+  }
+]

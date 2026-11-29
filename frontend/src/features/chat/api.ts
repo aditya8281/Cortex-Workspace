@@ -54,6 +54,16 @@ export interface ToolApprovalEvent {
   call_id: string;
 }
 
+/** Tool event for UI display */
+export interface ToolEvent {
+  tool: string;
+  status: "calling" | "approval" | "done" | "denied";
+  args?: Record<string, string>;
+  callId?: string;
+  result?: string;
+  onApprove?: (callId: string, approved: boolean) => Promise<void>;
+}
+
 export interface ConversationDetail extends Conversation {
   messages: ChatMessage[];
 }
@@ -119,7 +129,14 @@ export async function sendMessage(
 export async function* subscribeToStream(
   conversationId: number,
   signal?: AbortSignal,
-): AsyncGenerator<{ type: string; content?: string; tokens?: number; sources?: Source[]; tool?: string; args?: Record<string, string>; result?: string; denied?: boolean; call_id?: string }> {
+): AsyncGenerator<
+  | { type: "chunk"; content: string; tokens?: number }
+  | { type: "thinking"; content: string }
+  | { type: "tool_call"; tool: string; args: Record<string, string>; call_id: string }
+  | { type: "tool_result"; tool: string; result: string; denied?: boolean }
+  | { type: "done"; total_tokens: number; sources: Source[]; tool_calls: number }
+  | { type: "error"; message: string }
+> {
   // Use the Next.js route handler at /sse/... (not /api/, so it doesn't
   // match the rewrite which buffers responses). Same origin → cookies work.
   const url = `/sse/v1/conversations/${conversationId}/stream`;

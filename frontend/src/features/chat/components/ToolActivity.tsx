@@ -10,7 +10,7 @@ export interface ToolEvent {
   denied?: boolean;
   status: "calling" | "done" | "denied" | "approval";
   callId?: string;
-  onApprove?: (callId: string, approved: boolean) => void;
+  onApprove?: (callId: string, approved: boolean) => Promise<void>;
 }
 
 /** Status icon mapping — subtle, dim, consistent with Claude Code style. */

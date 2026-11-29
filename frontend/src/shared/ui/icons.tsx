@@ -245,3 +245,169 @@ export const FolderIcon: IconComponent = (props) => (
     <path d="M2 5.5A1.5 1.5 0 013.5 4h2.5l1.5 2H13.5A1.5 1.5 0 0115 7.5v5a1.5 1.5 0 01-1.5 1.5h-10A1.5 1.5 0 012 12.5v-7z" />
   </Svg>
 );
+
+// ── Additional icons ────────────────────────────────────────────────────
+
+/** Globe/World icon */
+export const GlobeIcon: IconComponent = (props) => (
+  <Svg {...props}>
+    <circle cx="9" cy="9" r="7" />
+    <path d="M9 2v14M2 9h14" />
+  </Svg>
+);
+
+/** Zap/Lightning icon */
+export const ZapIcon: IconComponent = (props) => (
+  <Svg {...props}>
+    <path d="M10 2L4 10h4l-1 7 7-10h-4l1-7-7 10" />
+  </Svg>
+);
+
+/** Sparkles icon */
+export const SparklesIcon: IconComponent = (props) => (
+  <Svg {...props}>
+    <path d="M12 2l1 3h3l-2 2 1 3-3-2-3 2 1-3-3-2 2-2 3-1-3zM6 12l1 3h3l-2 2 1 3-3-2-3 2 1-3-3-2 2-2 3-1-3zM18 12l1 3h3l-2 2 1 3-3-2-3 2 1-3-3-2 2-2 3-1-3z" />
+  </Svg>
+);
+
+/** GitHub icon */
+export const GithubIcon: IconComponent = (props) => (
+  <Svg {...props}>
+    <path d="M9 2C4.5 2 1 5.5 1 10c0 4.5 2.8 8.3 6.7 9.6.5.1.7-.2.7-.4 0-.2 0-.7 0-1.4-2.7.6-3.3-1.3-3.3-1.3-.4-.9-1-1.4-1-1.4-.8-.6.1-.6 0 0 .6.1 1 .6 1 1.1 1 1.8.8 1.4 1.8 1.4.6 1.7.4 2.2.5.07.2.1.3-.1.5-.2.7-.2 1.4-.2 1.9.4 1.9 1.1 2 1.5 1.2 2.5 1.2 3.8 1.2 3.3 0 5.2-2.7 5.2-5.9C17 5.5 13.5 2 9 2z" />
+  </Svg>
+);
+
+/** User icon */
+export const UserIcon: IconComponent = (props) => (
+  <Svg {...props}>
+    <circle cx="9" cy="6" r="3" />
+    <path d="M3 16c0-3 2.7-5.5 6-5.5s6 2.5 6 5.5" />
+  </Svg>
+);
+
+/** Lock icon */
+export const LockIcon: IconComponent = (props) => (
+  <Svg {...props}>
+    <rect x="4" y="7" width="10" height="8" rx="1" />
+    <path d="M7 7V5.5a3.5 3.5 0 017 0v2" />
+  </Svg>
+);
+
+/** Alert Triangle icon */
+export const AlertTriangleIcon: IconComponent = (props) => (
+  <Svg {...props}>
+    <path d="M9 2l7 14H4l7-14z" />
+    <path d="M9 6v6M9 14v.5" />
+  </Svg>
+);
+
+/** Key icon */
+export const KeyIcon: IconComponent = (props) => (
+  <Svg {...props}>
+    <path d="M13 3h-1a1 1 0 00-1 1v3H8a1 1 0 00-1 1v2a1 1 0 001 1h1v2a1 1 0 001 1h2a1 1 0 001-1v-1a1 1 0 011-1h2a1 1 0 011 1v1a1 1 0 001 1h1a1 1 0 001-1V7a1 1 0 011-1h2a1 1 0 001-1V4a1 1 0 00-1-1h-2a1 1 0 00-1 1v1a1 1 0 01-1 1H9a1 1 0 01-1-1V3a1 1 0 011-1h1z" />
+    <path d="M7 9h10M7 13h10" strokeWidth="1.5" />
+  </Svg>
+);
+
+/** Chevron Down icon */
+export const ChevronDownIcon: IconComponent = (props) => (
+  <Svg {...props}>
+    <path d="M5 7l4 4 4-4" />
+  </Svg>
+);
+
+/** Check icon */
+export const CheckIcon: IconComponent = (props) => (
+  <Svg {...props}>
+    <path d="M4 9l3 3 5-5" />
+  </Svg>
+);
+
+/** Copy icon */
+export const CopyIcon: IconComponent = (props) => (
+  <Svg {...props}>
+    <rect x="7" y="3" width="8" height="12" rx="1" />
+    <rect x="3" y="7" width="8" height="12" rx="1" />
+  </Svg>
+);
+
+/** Minimize icon */
+export const MinimizeIcon: IconComponent = (props) => (
+  <Svg {...props}>
+    <path d="M4 10h10M4 14h10" strokeWidth="1.5" />
+  </Svg>
+);
+
+/** Maximize icon */
+export const MaximizeIcon: IconComponent = (props) => (
+  <Svg {...props}>
+    <rect x="3" y="3" width="12" height="12" rx="1" />
+    <path d="M3 10h12M3 14h12" strokeWidth="1.5" />
+  </Svg>
+);
+
+/** Minus icon */
+export const MinusIcon: IconComponent = (props) => (
+  <Svg {...props}>
+    <path d="M4 9h10" />
+  </Svg>
+);
+
+/** Chevron Up icon */
+export const ChevronUpIcon: IconComponent = (props) => (
+  <Svg {...props}>
+    <path d="M5 11l4-4 4 4" />
+  </Svg>
+);
+
+/** Chevron Right icon */
+export const ChevronRightIcon: IconComponent = (props) => (
+  <Svg {...props}>
+    <path d="M7 5l4 4-4 4" />
+  </Svg>
+);
+
+/** Image file icon */
+export const ImageIcon: IconComponent = (props) => (
+  <Svg {...props}>
+    <rect x="2" y="3" width="12" height="10" rx="1.5" />
+    <circle cx="6" cy="7" r="1.5" />
+    <path d="M2 12l3-3 2 2 3-3 4 4" />
+  </Svg>
+);
+
+/** File/Document icon */
+export const FileIcon: IconComponent = (props) => (
+  <Svg {...props}>
+    <path d="M5 2h4l4 4v9a1 1 0 01-1 1H5a1 1 0 01-1-1V3a1 1 0 011-1z" />
+    <path d="M9 2v4h4" />
+    <path d="M6.5 9h4M6.5 11.5h4" strokeWidth="1.2" />
+  </Svg>
+);
+
+/** Shield/Security icon */
+export const ShieldIcon: IconComponent = (props) => (
+  <Svg {...props}>
+    <path d="M12 2L3 7v10c0 2.5 2 4.5 5 5.5s5-3 5-5.5V7L12 2z" />
+    <path d="M9 9l2 2 4-4" strokeWidth="1.5" />
+  </Svg>
+);
+
+/** Rocket/Launch icon */
+export const RocketIcon: IconComponent = (props) => (
+  <Svg {...props}>
+    <path d="M6 17l4-12 4 12" />
+    <path d="M6 17l4-4 4 4" />
+    <path d="M10 5l-2 3 2 3" strokeWidth="1.5" />
+  </Svg>
+);
+
+/** Graph/Network icon */
+export const GraphIcon: IconComponent = (props) => (
+  <Svg {...props}>
+    <circle cx="6" cy="6" r="2.5" />
+    <circle cx="14" cy="6" r="2.5" />
+    <circle cx="10" cy="14" r="2.5" />
+    <path d="M8.5 6h3M10 8.5l1.5 3.5M10 8.5l-1.5 3.5" strokeWidth="1.5" strokeLinecap="round" />
+  </Svg>
+);

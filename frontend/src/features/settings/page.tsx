@@ -10,9 +10,18 @@ import { Input } from "@/shared/ui/Input";
 import { Badge } from "@/shared/ui/Badge";
 import { StatusDot } from "@/shared/ui/StatusDot";
 import { settingsApi, type UserProfile } from "./api";
+import { apiFetch } from "@/shared/api/client";
 import { Skeleton } from "@/shared/ui/Skeleton";
 import { useToast } from "@/shared/ui/Toast";
+import { Modal } from "@/shared/ui/Modal";
 import { cn } from "@/shared/lib/utils";
+import {
+  TabBar,
+  EmptyState,
+  LoadingState,
+  EmptyStates,
+} from "@/shared/ui/design-system";
+import { DocumentIcon, KeyIcon, LockIcon, GithubIcon, UserIcon, AlertTriangleIcon } from "@/shared/ui/icons";
 
 function ModelPicker({
   label,
@@ -103,11 +112,18 @@ export default function SettingsPage() {
     { model_id: string; display_name: string; capabilities: string[] }[]
   >([]);
   const [vaultLocked, setVaultLocked] = useState(true);
+  const [githubStatus, setGithubStatus] = useState<{ connected: boolean; github_username: string | null } | null>(null);
+  const [githubLoading, setGithubLoading] = useState(false);
+  const [githubUsername, setGithubUsername] = useState("");
+  const [githubToken, setGithubToken] = useState("");
+  const [githubError, setGithubError] = useState<string | null>(null);
+  const [githubConnecting, setGithubConnecting] = useState(false);
+  const [showGitHubModal, setShowGitHubModal] = useState(false);
   const [vaultForm, setVaultForm] = useState({ current: "", next: "", confirm: "" });
   const [vaultSaving, setVaultSaving] = useState(false);
   const [deleteForm, setDeleteForm] = useState({ password: "", confirm: "" });
   const [deleting, setDeleting] = useState(false);
-  const [activeTab, setActiveTab] = useState<"profile" | "models" | "vault" | "privacy" | "account">("profile");
+  const [activeTab, setActiveTab] = useState<string>("github");
   const { toast } = useToast();
 
   useEffect(() => {
@@ -127,6 +143,12 @@ export default function SettingsPage() {
   }, []);
 
   const loadModels = useCallback(async () => {
+    try {
+      const github = await apiFetch<{ connected: boolean; github_username: string | null }>("/me/github");
+      setGithubStatus(github);
+    } catch {
+      setGithubStatus({ connected: false, github_username: null });
+    }
     try {
       const [settings, installed] = await Promise.all([
         settingsApi.getModelSettings(),
@@ -187,6 +209,37 @@ export default function SettingsPage() {
       toast("Failed to update the background model", "error");
     }
   }, [toast]);
+
+  const handleConnectGitHub = useCallback(async () => {
+    if (!githubUsername.trim() || !githubToken.trim()) return;
+    setGithubConnecting(true);
+    setGithubError(null);
+    try {
+      const res = await apiFetch<{ connected: boolean; github_username: string | null }>("/me/github", {
+        method: "POST",
+        body: { username: githubUsername, token: githubToken },
+      });
+      setGithubStatus(res);
+      setGithubUsername("");
+      setGithubToken("");
+    } catch (err) {
+      setGithubError(err instanceof Error ? err.message : "Failed to connect GitHub");
+    } finally {
+      setGithubConnecting(false);
+    }
+  }, [githubUsername, githubToken]);
+
+  const handleDisconnectGitHub = useCallback(async () => {
+    setGithubConnecting(true);
+    try {
+      await apiFetch("/me/github", { method: "DELETE" });
+      setGithubStatus({ connected: false, github_username: null });
+    } catch {
+      // ignore
+    } finally {
+      setGithubConnecting(false);
+    }
+  }, []);
 
   const loadVault = useCallback(async () => {
     try {
@@ -252,36 +305,35 @@ export default function SettingsPage() {
     }
   }, [deleteForm, logout, toast]);
 
+  // Skeleton loading
   if (loading || !user) return (
     <div className="h-full overflow-y-auto p-6">
-      <div className="max-w-3xl space-y-6">
-        <Skeleton className="h-6 w-20" />
-        <Skeleton className="h-4 w-48" />
+      <div className="max-w-3xl space-y-6 animate-fade-in">
+        <LoadingState size="lg" text="Loading settings..." />
         <div className="flex gap-0.5 p-0.5 rounded-lg bg-bg-surface border border-border-subtle">
-          {[1, 2, 3, 4].map((i) => (
+          {[1, 2, 3, 4, 5, 6].map((i) => (
             <Skeleton key={i} className="h-8 flex-1 rounded-md" />
           ))}
         </div>
-        <Card className="p-5">
-          <div className="space-y-4">
-            <Skeleton className="h-12 w-full" />
-            <Skeleton className="h-4 w-32" />
-            <Skeleton className="h-10 w-full" />
-            <Skeleton className="h-10 w-full" />
-            <Skeleton className="h-20 w-full" />
-            <Skeleton className="h-10 w-32 rounded-md ml-auto" />
-          </div>
-        </Card>
+        <div className="space-y-4">
+          <Skeleton className="h-12 w-full" />
+          <Skeleton className="h-4 w-32" />
+          <Skeleton className="h-10 w-full" />
+          <Skeleton className="h-10 w-full" />
+          <Skeleton className="h-20 w-full" />
+          <Skeleton className="h-10 w-32 rounded-md ml-auto" />
+        </div>
       </div>
     </div>
   );
 
   const tabs = [
-    { key: "profile" as const, label: "Profile" },
-    { key: "models" as const, label: "Models" },
-    { key: "vault" as const, label: "Vault" },
-    { key: "privacy" as const, label: "Privacy" },
-    { key: "account" as const, label: "Account" },
+    { key: "github" as const, label: "GitHub", icon: <GithubIcon size={14} /> },
+    { key: "profile" as const, label: "Profile", icon: <UserIcon size={14} /> },
+    { key: "models" as const, label: "Models", icon: <DocumentIcon size={14} /> },
+    { key: "vault" as const, label: "Vault", icon: <LockIcon size={14} /> },
+    { key: "privacy" as const, label: "Privacy", icon: <AlertTriangleIcon size={14} /> },
+    { key: "account" as const, label: "Account", icon: <KeyIcon size={14} /> },
   ];
 
   return (
@@ -295,26 +347,145 @@ export default function SettingsPage() {
           </p>
         </div>
 
-        {/* Tab navigation */}
-        <div className="flex gap-0.5 mb-6 p-0.5 rounded-lg bg-bg-surface border border-border-subtle">
-          {tabs.map((tab) => (
-            <button
-              key={tab.key}
-              onClick={() => setActiveTab(tab.key)}
-              className={`flex-1 px-3 py-1.5 text-xs font-medium rounded-md motion-safe:transition-all motion-safe:duration-150 ${
-                tab.key === activeTab
-                  ? "bg-accent/12 text-accent"
-                  : "text-text-muted hover:text-text-secondary hover:bg-bg-elevated"
-              }`}
+        {/* Tab navigation using design system TabBar */}
+        <TabBar
+          tabs={tabs}
+          activeKey={activeTab}
+          onChange={setActiveTab}
+          variant="pills"
+          size="md"
+          ariaLabel="Settings categories"
+        />
+
+        {/* GitHub Connection Tab */}
+        {activeTab === "github" && (
+          <div className="space-y-6 animate-fade-in">
+            {/* GitHub Connection Status */}
+            <Card className="p-5">
+              <div className="flex items-start justify-between gap-4">
+                <div>
+                  <h2 className="text-title font-semibold text-text-primary mb-1">
+                    GitHub Integration
+                  </h2>
+                  <p className="text-xs text-text-muted mb-4">
+                    Connect your GitHub account to enable repository indexing, PR reviews, and code search.
+                  </p>
+                </div>
+                <div className="flex items-center gap-2 flex-shrink-0">
+                  {githubStatus?.connected ? (
+                    <Button
+                      variant="danger"
+                      size="sm"
+                      onClick={handleDisconnectGitHub}
+                      loading={githubConnecting}
+                    >
+                      Disconnect
+                    </Button>
+                  ) : (
+                    <Button
+                      variant="neural"
+                      size="sm"
+                      onClick={() => setShowGitHubModal(true)}
+                    >
+                      <GithubIcon size={12} className="mr-1.5" />
+                      Connect GitHub
+                    </Button>
+                  )}
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between py-3 px-3.5 rounded-lg bg-bg-surface border border-border-subtle">
+                <div className="flex items-center gap-2.5">
+                  <StatusDot color={githubStatus?.connected ? "success" : "warning"} pulse={githubStatus?.connected} size="sm" />
+                  <div>
+                    <p className="text-sm font-medium text-text-primary">
+                      {githubStatus?.connected ? "Connected" : "Not Connected"}
+                    </p>
+                    <p className="text-xs text-text-muted">
+                      {githubStatus?.connected
+                        ? `Connected as @${githubStatus.github_username}`
+                        : "No GitHub account linked"}
+                    </p>
+                  </div>
+                </div>
+                <Badge variant={githubStatus?.connected ? "success" : "warning"}>
+                  {githubStatus?.connected ? "Connected" : "Disconnected"}
+                </Badge>
+              </div>
+            </Card>
+
+            {/* GitHub Username (if connected) */}
+            {githubStatus?.connected && githubStatus.github_username && (
+              <Card className="p-5">
+                <h3 className="text-title font-semibold text-text-primary mb-1">
+                  Connected Account
+                </h3>
+                <p className="text-xs text-text-muted mb-4">
+                  @{githubStatus.github_username}
+                </p>
+                <div className="flex items-center justify-between py-3 px-3.5 rounded-lg bg-bg-surface border border-border-subtle">
+                  <div>
+                    <p className="text-sm font-medium text-text-primary">
+                      @{githubStatus.github_username}
+                    </p>
+                    <p className="text-xs text-text-muted">
+                      Repositories and PRs will be indexed for search
+                    </p>
+                  </div>
+                </div>
+              </Card>
+            )}
+
+            {/* Connect GitHub Modal */}
+            <Modal
+              open={showGitHubModal}
+              onClose={() => setShowGitHubModal(false)}
+              title="Connect GitHub"
             >
-              {tab.label}
-            </button>
-          ))}
-        </div>
+              <div className="space-y-4">
+                {githubError && (
+                  <p className="text-sm text-danger bg-danger/5 border border-danger/20 rounded-md px-3 py-2">
+                    {githubError}
+                  </p>
+                )}
+                <Input
+                  label="GitHub Username"
+                  value={githubUsername}
+                  onChange={(e) => setGithubUsername(e.target.value)}
+                  placeholder="your-github-username"
+                />
+                <Input
+                  label="Personal Access Token"
+                  type="password"
+                  value={githubToken}
+                  onChange={(e) => setGithubToken(e.target.value)}
+                  placeholder="ghp_..."
+                />
+                <p className="text-xs text-text-muted">
+                  Create a token at <a href="https://github.com/settings/tokens" target="_blank" rel="noopener noreferrer" className="text-accent hover:underline">GitHub Settings → Developer settings → Personal access tokens</a>
+                  with <code className="font-mono text-xs bg-bg-surface px-1 py-0.5 rounded">repo</code> scope.
+                </p>
+                <div className="flex justify-end gap-2 pt-2">
+                  <Button variant="ghost" size="sm" onClick={() => setShowGitHubModal(false)}>
+                    Cancel
+                  </Button>
+                  <Button
+                    size="sm"
+                    onClick={handleConnectGitHub}
+                    loading={githubConnecting}
+                    disabled={!githubUsername.trim() || !githubToken.trim()}
+                  >
+                    Connect
+                  </Button>
+                </div>
+              </div>
+            </Modal>
+          </div>
+        )}
 
         {/* Profile Tab */}
         {activeTab === "profile" && (
-          <div className="space-y-5">
+          <div className="space-y-5 animate-fade-in">
             <Card className="p-5">
               <div className="flex items-center gap-3 mb-5">
                 <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-accent/12 text-accent text-lg font-semibold">
@@ -357,7 +528,11 @@ export default function SettingsPage() {
                     rows={3}
                     maxLength={512}
                     placeholder="Tell us about yourself"
-                    className="w-full rounded-lg border border-border-default bg-bg-surface px-3 py-2 text-sm text-text-primary placeholder:text-text-muted focus:border-border-input-focus focus:outline-none focus:ring-1 focus:ring-accent-red/25 motion-safe:transition-colors motion-safe:duration-150"
+                    className={cn(
+                      "w-full rounded-lg border border-border-default bg-bg-surface px-3 py-2 text-sm text-text-primary placeholder:text-text-muted",
+                      "focus:border-border-input-focus focus:outline-none focus:ring-1 focus:ring-accent-red/25",
+                      "motion-safe:transition-colors motion-safe:duration-150",
+                    )}
                   />
                 </div>
                 <div className="flex justify-end gap-2 pt-1">
@@ -375,7 +550,7 @@ export default function SettingsPage() {
 
         {/* Models Tab — embedding model lives here, not in the chat picker */}
         {activeTab === "models" && (
-          <div className="space-y-5">
+          <div className="space-y-5 animate-fade-in">
             <Card className="p-5">
               <h2 className="text-title font-semibold text-text-primary mb-1">
                 Chat Models
@@ -417,9 +592,16 @@ export default function SettingsPage() {
               </p>
 
               {embeddingModels.length === 0 ? (
-                <p className="text-xs text-text-muted">
-                  No embedding model installed. Download one from the Models page.
-                </p>
+                <EmptyState
+                  illustration={
+                    <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="var(--accent-cyan)" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="text-accent-cyan/60">
+                      <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+                    </svg>
+                  }
+                  title="No embedding model installed"
+                  description="Download one from the Models page to enable semantic search."
+                  actionLabel="Browse Models"
+                />
               ) : (
                 <div className="space-y-2">
                   {embeddingModels.map((m) => {
@@ -464,7 +646,7 @@ export default function SettingsPage() {
 
         {/* Vault Tab */}
         {activeTab === "vault" && (
-          <div className="space-y-5">
+          <div className="space-y-5 animate-fade-in">
             <Card className="p-5">
               <h2 className="text-title font-semibold text-text-primary mb-1">
                 Encrypted Vault
@@ -549,7 +731,7 @@ export default function SettingsPage() {
 
         {/* Privacy Tab */}
         {activeTab === "privacy" && (
-          <div className="space-y-5">
+          <div className="space-y-5 animate-fade-in">
             <Card className="p-5">
               <h2 className="text-title font-semibold text-text-primary mb-1">
                 Privacy Controls
@@ -595,7 +777,7 @@ export default function SettingsPage() {
 
         {/* Account Tab */}
         {activeTab === "account" && (
-          <div className="space-y-5">
+          <div className="space-y-5 animate-fade-in">
             <Card className="p-5">
               <h2 className="text-title font-semibold text-text-primary mb-1">
                 Account Details
@@ -605,11 +787,14 @@ export default function SettingsPage() {
               </p>
               <div className="space-y-3">
                 {[
-                  { label: "Username", value: user.username },
-                  { label: "User ID", value: String(user.id) },
+                  { label: "Username", value: user.username, icon: <UserIcon size={14} className="text-text-muted" /> },
+                  { label: "User ID", value: String(user.id), icon: <KeyIcon size={14} className="text-text-muted" /> },
                 ].map((item) => (
                   <div key={item.label} className="flex items-center justify-between py-2.5 px-3.5 rounded-lg bg-bg-surface">
-                    <span className="text-xs text-text-muted">{item.label}</span>
+                    <div className="flex items-center gap-2">
+                      {item.icon}
+                      <span className="text-xs text-text-muted">{item.label}</span>
+                    </div>
                     <span className="text-sm font-mono text-text-secondary">{item.value}</span>
                   </div>
                 ))}

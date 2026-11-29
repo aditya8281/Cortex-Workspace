@@ -1,0 +1,25 @@
+{
+  "cookies": [
+    {
+      "name": "cortex_access",
+      "value": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxNTYiLCJqdGkiOiIzMzk5MjQ5Ny03ZDQ1LTQ0MWItOWRiMC1mYTE0Mzg4NDg5MDQiLCJleHAiOjE3OTU5NDU5MjZ9.2Q-Bmcl1POCdtmeJQ9WOqjf6i0u43gxLao803AqPc0M",
+      "domain": "localhost",
+      "path": "/",
+      "expires": 1795945926.559,
+      "httpOnly": true,
+      "secure": false,
+      "sameSite": "Lax"
+    },
+    {
+      "name": "cortex_refresh",
+      "value": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxNTYiLCJqdGkiOiIxNzU2NmUxNy03ODUwLTRlYmEtYmM0Ni1jODgwZmRiYjJhNDgiLCJleHAiOjE3OTY1NDg5MjZ9.sNK0FmQqOYiovOWy2yfbJpxOjAbqHcfqO9gqOsRYFcI",
+      "domain": "localhost",
+      "path": "/",
+      "expires": 1796548926.559,
+      "httpOnly": true,
+      "secure": false,
+      "sameSite": "Lax"
+    }
+  ],
+  "origins": []
+}
