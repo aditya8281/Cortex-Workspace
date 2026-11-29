@@ -54,7 +54,7 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         # BaseHTTPMiddleware breaks WebSocket upgrades — bypass early
         if request.scope.get("type") == "websocket":
             return await call_next(request)
-        if request.url.path.startswith(("/api/v1/health", "/metrics")):
+        if request.url.path.startswith(("/api/v1/health", "/api/v1/system/health", "/metrics")):
             return await call_next(request)
 
         is_auth_endpoint = request.url.path.startswith("/api/v1/auth")
